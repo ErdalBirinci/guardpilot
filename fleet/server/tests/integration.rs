@@ -379,3 +379,76 @@ async fn fleet_session_cookie_security_headers_and_login_lockout() {
     let (s, _) = post(&http, &format!("{}/api/auth/login", srv.admin), None, json!({"email": "owner@example.test", "password": "Owner-Password-123!"})).await;
     assert_eq!(s, 200, "other accounts are not locked by one email's failures");
 }
+
+#[tokio::test]
+async fn fleet_totp_mfa_setup_login_and_disable() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let srv = start_server().await;
+    let http = admin_http(&srv.ca_pem);
+    let now_secs = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let token = login(&http, &srv.admin, "owner@example.test", "Owner-Password-123!").await;
+    let (s, me) = get(&http, &format!("{}/api/me", srv.admin), Some(&token)).await;
+    assert_eq!(s, 200);
+    assert_eq!(me["mfa_enabled"], false, "MFA starts disabled: {me}");
+
+    // --- start setup: secret and otpauth URL come back once, MFA is still disabled
+    let (s, setup) = post(&http, &format!("{}/api/me/mfa/setup", srv.admin), Some(&token), json!({})).await;
+    assert_eq!(s, 200, "setup failed: {setup}");
+    let secret = setup["secret"].as_str().unwrap().to_string();
+    assert_eq!(secret.len(), 32, "base32 secret: {secret}");
+    assert!(setup["otpauth_url"].as_str().unwrap().starts_with("otpauth://totp/GuardPilot%20Fleet:owner%40example.test?"));
+    let (s, _) = post(&http, &format!("{}/api/me/mfa/enable", srv.admin), Some(&token), json!({"code": "abcdef"})).await;
+    assert_eq!(s, 400, "a malformed code must not enable MFA");
+    let (s, me) = get(&http, &format!("{}/api/me", srv.admin), Some(&token)).await;
+    assert_eq!(me["mfa_enabled"], false, "MFA stays off after a bad code: {s} {me}");
+
+    // --- enable with a valid code
+    let code = guardpilot_fleet_server::mfa::totp(&secret, now_secs()).unwrap();
+    let (s, v) = post(&http, &format!("{}/api/me/mfa/enable", srv.admin), Some(&token), json!({"code": code})).await;
+    assert_eq!(s, 200, "enable failed: {v}");
+    assert_eq!(v["mfa_enabled"], true);
+    let (s, me) = get(&http, &format!("{}/api/me", srv.admin), Some(&token)).await;
+    assert_eq!(s, 200);
+    assert_eq!(me["mfa_enabled"], true, "me reports MFA enabled: {me}");
+
+    // --- password alone is not enough; no session or cookie is issued
+    let resp = http.post(format!("{}/api/auth/login", srv.admin))
+        .json(&json!({"email": "owner@example.test", "password": "Owner-Password-123!"}))
+        .send().await.unwrap();
+    assert_eq!(resp.status().as_u16(), 401);
+    assert!(resp.headers().get("set-cookie").is_none(), "no cookie without the second factor");
+    let v: Value = resp.json().await.unwrap();
+    assert_eq!(v["mfa_required"], true, "login says MFA is required: {v}");
+    assert!(v.get("token").is_none(), "no token without the second factor");
+    // A wrong code is rejected and does not lock the account.
+    let (s, v) = post(&http, &format!("{}/api/auth/login", srv.admin), None, json!({"email": "owner@example.test", "password": "Owner-Password-123!", "code": "abcdef"})).await;
+    assert_eq!(s, 401, "wrong code must fail: {v}");
+    assert_eq!(v["mfa_required"], true);
+    // Correct code logs in normally (cookie + token).
+    let code = guardpilot_fleet_server::mfa::totp(&secret, now_secs()).unwrap();
+    let resp = http.post(format!("{}/api/auth/login", srv.admin))
+        .json(&json!({"email": "owner@example.test", "password": "Owner-Password-123!", "code": code}))
+        .send().await.unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    assert!(resp.headers().get("set-cookie").is_some(), "cookie is set after full login");
+    let v: Value = resp.json().await.unwrap();
+    let mfa_token = v["token"].as_str().unwrap().to_string();
+    let (s, _) = get(&http, &format!("{}/api/me", srv.admin), Some(&mfa_token)).await;
+    assert_eq!(s, 200);
+
+    // --- disable needs both the password and a valid code
+    let (s, _) = post(&http, &format!("{}/api/me/mfa/disable", srv.admin), Some(&mfa_token), json!({"password": "wrong-password", "code": code})).await;
+    assert_eq!(s, 400, "wrong password must not disable MFA");
+    let code = guardpilot_fleet_server::mfa::totp(&secret, now_secs()).unwrap();
+    let (s, v) = post(&http, &format!("{}/api/me/mfa/disable", srv.admin), Some(&mfa_token), json!({"password": "Owner-Password-123!", "code": code})).await;
+    assert_eq!(s, 200, "disable failed: {v}");
+    assert_eq!(v["mfa_enabled"], false);
+    // Password-only login works again, and the old secret is gone (new setup gives a new secret).
+    let _ = login(&http, &srv.admin, "owner@example.test", "Owner-Password-123!").await;
+    let (s, setup2) = post(&http, &format!("{}/api/me/mfa/setup", srv.admin), Some(&mfa_token), json!({})).await;
+    assert_eq!(s, 200, "setup after disable: {setup2}");
+    assert_ne!(setup2["secret"].as_str().unwrap(), secret, "a fresh secret is generated");
+    let (s, me) = get(&http, &format!("{}/api/me", srv.admin), Some(&mfa_token)).await;
+    assert_eq!(s, 200);
+    assert_eq!(me["mfa_enabled"], false, "a pending secret does not enable MFA");
+}

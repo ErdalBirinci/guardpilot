@@ -1,5 +1,6 @@
+use guardpilot_fleet_server::backup::BackupSettings;
 use guardpilot_fleet_server::db::{create_org_with_default_policy, now_ms, seed_user, Db};
-use guardpilot_fleet_server::tls::{admin_tls_config, agent_tls_config, load_or_create, CERT_VALIDITY_DAYS};
+use guardpilot_fleet_server::tls::{admin_tls_config, agent_tls_config, load_or_create_with_renewal, renew_server_files_if_needed, CERT_VALIDITY_DAYS, DEFAULT_RENEW_DAYS};
 use guardpilot_fleet_server::{admin_router, agent_router, serve::serve_tls, AppState};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -26,8 +27,36 @@ async fn run() -> Result<(), String> {
     let hosts: Vec<String> = env_or("FLEET_PUBLIC_HOSTS", "").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("Could not create data directory: {e}"))?;
 
-    let identity = Arc::new(load_or_create(&data_dir.join("tls"), &hosts)?);
+    let renew_days: i64 = env_or("FLEET_CERT_RENEW_DAYS", &DEFAULT_RENEW_DAYS.to_string()).trim().parse().unwrap_or(DEFAULT_RENEW_DAYS).max(0);
+    let tls_dir = data_dir.join("tls");
+    let (identity, cert_generated) = load_or_create_with_renewal(&tls_dir, &hosts, renew_days)?;
+    if cert_generated {
+        println!("fleet: server certificate ready in {} (CA is kept; certificates are renewed when they expire within {renew_days} days)", tls_dir.display());
+    }
+    let identity = Arc::new(identity);
     let db = Arc::new(Db::open(&data_dir.join("fleet.db"))?);
+
+    // Automatic backups of the database and TLS folder (FLEET_BACKUP_INTERVAL_HOURS=0 disables them).
+    guardpilot_fleet_server::backup::spawn_scheduler(data_dir.clone(), BackupSettings::from_env(&data_dir));
+
+    // Daily certificate check. Renewed files are used on the next server restart; the CA never changes.
+    {
+        let tls_dir = tls_dir.clone();
+        let hosts = hosts.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(24 * 3600));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            ticker.tick().await; // the startup check already ran
+            loop {
+                ticker.tick().await;
+                match renew_server_files_if_needed(&tls_dir, &hosts, renew_days, now_ms()) {
+                    Ok(true) => eprintln!("fleet: server certificate renewed in {}; restart the server to use it", tls_dir.display()),
+                    Ok(false) => {}
+                    Err(e) => eprintln!("fleet: server certificate renewal check failed: {e}"),
+                }
+            }
+        });
+    }
 
     // First-run bootstrap: create an organization and the first owner account. No default password.
     {

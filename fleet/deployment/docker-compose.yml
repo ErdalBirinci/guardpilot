@@ -18,6 +18,12 @@ services:
       FLEET_ADMIN_EMAIL: ${FLEET_ADMIN_EMAIL:?set FLEET_ADMIN_EMAIL in .env}
       FLEET_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:?set FLEET_ADMIN_PASSWORD in .env (minimum 8 characters)}
       FLEET_ORG_NAME: ${FLEET_ORG_NAME:-Default Organization}
+      # Automatic backups inside the container: /backups is the ./backups folder on the host.
+      FLEET_BACKUP_DIR: /backups
+      FLEET_BACKUP_INTERVAL_HOURS: ${FLEET_BACKUP_INTERVAL_HOURS:-24} # 0 turns automatic backups off
+      FLEET_BACKUP_KEEP: ${FLEET_BACKUP_KEEP:-7}
+      # Renew the server certificate when it expires inside this many days (CA is never replaced).
+      FLEET_CERT_RENEW_DAYS: ${FLEET_CERT_RENEW_DAYS:-30}
     volumes:
       - fleet-data:/data
       - ./backups:/backups

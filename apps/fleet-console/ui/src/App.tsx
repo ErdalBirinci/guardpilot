@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import { api, ApiFailure, formatTime, timeAgo } from './lib/api';
 
-type User = { id: string; email: string; role: string; org_id: string; org_name?: string | null; is_platform_admin: boolean };
-type Page = 'overview' | 'devices' | 'incidents' | 'events' | 'policies' | 'response' | 'enrollment' | 'audit' | 'access';
+type User = { id: string; email: string; role: string; org_id: string; org_name?: string | null; is_platform_admin: boolean; mfa_enabled?: boolean };
+type Page = 'overview' | 'devices' | 'incidents' | 'events' | 'policies' | 'response' | 'enrollment' | 'audit' | 'access' | 'account';
 
 const NAV: { id: Page; label: string; icon: any; hint: string }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, hint: 'Security posture' },
@@ -19,6 +19,7 @@ const NAV: { id: Page; label: string; icon: any; hint: string }[] = [
   { id: 'enrollment', label: 'Enrollment', icon: KeyRound, hint: 'Join tokens' },
   { id: 'audit', label: 'Audit', icon: ScrollText, hint: 'Hash-chained history' },
   { id: 'access', label: 'Access', icon: Users, hint: 'Organizations and users' },
+  { id: 'account', label: 'Account', icon: Lock, hint: 'Two-factor authentication' },
 ];
 
 const roleRank = (u: User) => (u.is_platform_admin ? 4 : ({ owner: 3, admin: 2, analyst: 1, viewer: 0 } as Record<string, number>)[u.role] ?? 0);
@@ -78,15 +79,26 @@ function errText(e: unknown): string {
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const res = await api('/auth/login', { method: 'POST', body: { email, password } });
+      const body: Record<string, string> = { email, password };
+      if (code.trim()) body.code = code.trim();
+      const res = await api('/auth/login', { method: 'POST', body });
       onLogin(res.user);
-    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof ApiFailure && e.data?.mfa_required) {
+        setMfaRequired(true);
+        setError(code.trim() ? errText(e) : '');
+      } else {
+        setError(errText(e));
+      }
+    } finally { setBusy(false); }
   }
   return (
     <div className="min-h-full flex items-center justify-center p-6">
@@ -109,8 +121,15 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <label className="text-xs font-semibold gp-muted block mb-1" htmlFor="login-password">Password</label>
             <input id="login-password" className="gp-input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
           </div>
+          {mfaRequired && (
+            <div>
+              <label className="text-xs font-semibold gp-muted block mb-1" htmlFor="login-code">Verification code</label>
+              <input id="login-code" className="gp-input" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value)} required autoFocus />
+              <p className="text-xs gp-muted mt-1">Two-factor authentication is enabled for this account. Enter the 6-digit code from your authenticator app.</p>
+            </div>
+          )}
           {error && <ErrorBanner message={error} />}
-          <button className="gp-btn gp-btn-primary w-full justify-center" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          <button className="gp-btn gp-btn-primary w-full justify-center" disabled={busy}>{busy ? 'Signing in…' : mfaRequired ? 'Verify and sign in' : 'Sign in'}</button>
           <p className="text-xs gp-muted">Accounts are created by your Fleet administrator on your own server. GuardPilot does not host your data.</p>
         </form>
       </div>
@@ -963,6 +982,110 @@ function Access({ user }: { user: User }) {
   );
 }
 
+// ------------------------------------------------------------------ account (two-factor authentication)
+
+function Account({ user, onUserChange }: { user: User; onUserChange: (u: User) => void }) {
+  const [secret, setSecret] = useState('');
+  const [otpauth, setOtpauth] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [copied, setCopied] = useState('');
+
+  async function startSetup() {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const r = await api('/me/mfa/setup', { method: 'POST', body: {} });
+      setSecret(r.secret); setOtpauth(r.otpauth_url); setCode('');
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  }
+  async function enable(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api('/me/mfa/enable', { method: 'POST', body: { code: code.trim() } });
+      onUserChange({ ...user, mfa_enabled: true });
+      setSecret(''); setOtpauth(''); setCode('');
+      setMessage('Two-factor authentication is enabled. You will be asked for a code at the next sign-in.');
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  }
+  async function disable(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api('/me/mfa/disable', { method: 'POST', body: { password, code: disableCode.trim() } });
+      onUserChange({ ...user, mfa_enabled: false });
+      setPassword(''); setDisableCode('');
+      setMessage('Two-factor authentication is disabled.');
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); }
+  }
+  async function copy(text: string, what: string) {
+    try { await navigator.clipboard?.writeText(text); setCopied(what); } catch { /* clipboard unavailable */ }
+  }
+
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <Card title="Two-factor authentication" subtitle="Sign-in asks for a 6-digit code from an authenticator app after the password.">
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-sm">Status:</span>
+          {user.mfa_enabled ? <Chip tone="good">enabled</Chip> : <Chip tone="neutral">disabled</Chip>}
+        </div>
+        {error && <div className="mb-3"><ErrorBanner message={error} /></div>}
+        {message && <div className="gp-card-2 px-3 py-2 text-sm mb-3" style={{ color: 'var(--gp-accent)' }}>{message}</div>}
+
+        {!user.mfa_enabled && !secret && (
+          <>
+            <p className="text-sm gp-muted mb-3">GuardPilot does not draw a QR code. Add the account in your authenticator app with the setup link or the secret below, then enter a code to finish.</p>
+            <button className="gp-btn gp-btn-primary" disabled={busy} onClick={startSetup}>{busy ? 'Preparing…' : 'Start setup'}</button>
+          </>
+        )}
+
+        {!user.mfa_enabled && secret && (
+          <form onSubmit={enable} className="space-y-3">
+            <div>
+              <div className="text-xs gp-muted font-semibold mb-1">Setup link (otpauth)</div>
+              <div className="mono break-all p-2 gp-card text-xs">{otpauth}</div>
+              <button type="button" className="gp-btn text-xs mt-1" onClick={() => copy(otpauth, 'link')}><Copy size={14} /> {copied === 'link' ? 'Copied' : 'Copy link'}</button>
+            </div>
+            <div>
+              <div className="text-xs gp-muted font-semibold mb-1">Secret key (base32)</div>
+              <div className="mono break-all p-2 gp-card">{secret}</div>
+              <button type="button" className="gp-btn text-xs mt-1" onClick={() => copy(secret, 'secret')}><Copy size={14} /> {copied === 'secret' ? 'Copied' : 'Copy secret'}</button>
+            </div>
+            <div>
+              <label className="text-xs gp-muted font-semibold block mb-1" htmlFor="mfa-enable-code">Code from the authenticator app</label>
+              <input id="mfa-enable-code" className="gp-input" inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value)} required />
+            </div>
+            <div className="flex gap-2">
+              <button className="gp-btn gp-btn-primary" disabled={busy}>{busy ? 'Checking…' : 'Enable two-factor'}</button>
+              <button type="button" className="gp-btn" disabled={busy} onClick={() => { setSecret(''); setOtpauth(''); setCode(''); setError(''); }}>Cancel</button>
+            </div>
+          </form>
+        )}
+
+        {user.mfa_enabled && (
+          <form onSubmit={disable} className="space-y-3">
+            <p className="text-sm gp-muted">To turn two-factor off, confirm your password and a current code.</p>
+            <div>
+              <label className="text-xs gp-muted font-semibold block mb-1" htmlFor="mfa-disable-password">Password</label>
+              <input id="mfa-disable-password" className="gp-input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+            </div>
+            <div>
+              <label className="text-xs gp-muted font-semibold block mb-1" htmlFor="mfa-disable-code">Verification code</label>
+              <input id="mfa-disable-code" className="gp-input" inputMode="numeric" maxLength={6} value={disableCode} onChange={e => setDisableCode(e.target.value)} required />
+            </div>
+            <button className="gp-btn" disabled={busy}>{busy ? 'Checking…' : 'Disable two-factor'}</button>
+          </form>
+        )}
+        <p className="text-xs gp-muted mt-3">The code changes every 30 seconds. No recovery codes are generated yet; keep the secret in a safe place.</p>
+      </Card>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ shell
 
 export default function App() {
@@ -983,6 +1106,7 @@ export default function App() {
   useEffect(() => { boot(); }, [boot]);
 
   function login(u: User) { setUser(u); setPage('overview'); }
+  const refreshUser = useCallback(() => { api('/me').then(setUser).catch(() => { /* keep the current view */ }); }, []);
   async function logout() { try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ } setUser(null); setError(''); }
 
   if (booting) return <div className="min-h-full flex items-center justify-center gp-muted text-sm">Loading GuardPilot Fleet…</div>;
@@ -1046,6 +1170,7 @@ export default function App() {
             {page === 'enrollment' && <Enrollment user={user} />}
             {page === 'audit' && <Audit user={user} />}
             {page === 'access' && <Access user={user} />}
+            {page === 'account' && <Account user={user} onUserChange={u => { setUser(u); refreshUser(); }} />}
           </div>
         </main>
       </div>

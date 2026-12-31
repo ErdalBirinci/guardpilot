@@ -3,7 +3,8 @@
 
 export class ApiFailure extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  data: any;
+  constructor(status: number, message: string, data: any = null) { super(message); this.status = status; this.data = data; }
 }
 
 export async function api<T = any>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -24,7 +25,7 @@ export async function api<T = any>(path: string, options: { method?: string; bod
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; }
   if (!response.ok) {
-    throw new ApiFailure(response.status, data?.error || `Request failed (${response.status})`);
+    throw new ApiFailure(response.status, data?.error || `Request failed (${response.status})`, data);
   }
   return data as T;
 }

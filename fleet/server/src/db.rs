@@ -47,8 +47,13 @@ CREATE TABLE IF NOT EXISTS orgs (
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id), email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL, role TEXT NOT NULL, is_platform_admin INTEGER NOT NULL DEFAULT 0,
-  disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+  mfa_secret TEXT, mfa_enabled INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS login_failures (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, failed_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_failures_email ON login_failures(email, failed_at);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
@@ -137,9 +142,80 @@ impl Db {
         let conn = self.conn.lock().map_err(|_| "database lock poisoned".to_string())?;
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").map_err(|e| e.to_string())?;
         conn.execute_batch(SCHEMA).map_err(|e| format!("Fleet schema migration failed: {e}"))?;
+        // Older databases do not have the MFA columns yet; add them in place.
+        let mut stmt = conn.prepare("PRAGMA table_info(users)").map_err(|e| e.to_string())?;
+        let cols: Vec<String> = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?.filter_map(|r| r.ok()).collect();
+        drop(stmt);
+        if !cols.iter().any(|c| c == "mfa_secret") {
+            conn.execute("ALTER TABLE users ADD COLUMN mfa_secret TEXT", []).map_err(|e| format!("Fleet schema migration failed: {e}"))?;
+        }
+        if !cols.iter().any(|c| c == "mfa_enabled") {
+            conn.execute("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0", []).map_err(|e| format!("Fleet schema migration failed: {e}"))?;
+        }
         conn.execute("INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1')", []).map_err(|e| e.to_string())?;
         Ok(())
     }
+}
+
+/// Sign-in lockout rules: 5 failures for one email inside 15 minutes lock that email for 15 minutes.
+pub const LOGIN_MAX_FAILURES: usize = 5;
+pub const LOGIN_WINDOW_MS: i64 = 15 * 60 * 1000;
+/// Upper bound on stored failure rows before expired rows are dropped.
+pub const LOGIN_MAX_ROWS: i64 = 10_000;
+
+pub fn login_locked(conn: &Connection, email: &str, now: i64) -> Result<bool, String> {
+    let cutoff = now - LOGIN_WINDOW_MS;
+    let n: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM login_failures WHERE email = ?1 AND failed_at > ?2",
+        params![email, cutoff], |r| r.get(0),
+    ).map_err(|e| e.to_string())?;
+    Ok(n as usize >= LOGIN_MAX_FAILURES)
+}
+
+pub fn login_record_failure(conn: &Connection, email: &str, now: i64) -> Result<(), String> {
+    let cutoff = now - LOGIN_WINDOW_MS;
+    conn.execute("DELETE FROM login_failures WHERE email = ?1 AND failed_at <= ?2", params![email, cutoff]).map_err(|e| e.to_string())?;
+    let total: i64 = conn.query_row("SELECT COUNT(*) FROM login_failures", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if total >= LOGIN_MAX_ROWS {
+        conn.execute("DELETE FROM login_failures WHERE failed_at <= ?1", params![cutoff]).map_err(|e| e.to_string())?;
+    }
+    conn.execute("INSERT INTO login_failures(email, failed_at) VALUES (?1, ?2)", params![email, now]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn login_reset(conn: &Connection, email: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM login_failures WHERE email = ?1", params![email]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Remove failure rows older than the lockout window. Returns the number of removed rows.
+pub fn login_prune_expired(conn: &Connection, now: i64) -> Result<usize, String> {
+    conn.execute("DELETE FROM login_failures WHERE failed_at <= ?1", params![now - LOGIN_WINDOW_MS]).map_err(|e| e.to_string())
+}
+
+/// (secret, enabled) for a user. The pending secret is stored with enabled = 0.
+pub fn user_mfa(conn: &Connection, user_id: &str) -> Result<(Option<String>, bool), String> {
+    let row: Option<(Option<String>, i64)> = conn.query_row("SELECT mfa_secret, mfa_enabled FROM users WHERE id = ?1", params![user_id], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(|e| e.to_string())?;
+    Ok(row.map(|(s, e)| (s, e != 0)).unwrap_or((None, false)))
+}
+
+pub fn user_password_hash(conn: &Connection, user_id: &str) -> Result<Option<String>, String> {
+    conn.query_row("SELECT password_hash FROM users WHERE id = ?1", params![user_id], |r| r.get(0)).optional().map_err(|e| e.to_string())
+}
+
+pub fn set_user_mfa_secret(conn: &Connection, user_id: &str, secret: &str) -> Result<(), String> {
+    conn.execute("UPDATE users SET mfa_secret = ?1, mfa_enabled = 0 WHERE id = ?2", params![secret, user_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn enable_user_mfa(conn: &Connection, user_id: &str) -> Result<(), String> {
+    conn.execute("UPDATE users SET mfa_enabled = 1 WHERE id = ?1 AND mfa_secret IS NOT NULL", params![user_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn disable_user_mfa(conn: &Connection, user_id: &str) -> Result<(), String> {
+    conn.execute("UPDATE users SET mfa_secret = NULL, mfa_enabled = 0 WHERE id = ?1", params![user_id]).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[derive(Debug, Clone)]

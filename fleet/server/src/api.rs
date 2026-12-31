@@ -1,8 +1,10 @@
 //! Fleet server HTTP API: admin/console routes (session auth) and agent routes (mTLS identity).
 use crate::db::{
-    audit_append, create_org_with_default_policy, hash_password, ingest_events_and_correlate, list_devices, load_policy,
-    new_token, now_ms, overview, policy_hash_of, seed_user, sha256_hex, verify_org_audit, verify_password, Db, Session,
+    audit_append, create_org_with_default_policy, disable_user_mfa, enable_user_mfa, hash_password, ingest_events_and_correlate,
+    list_devices, load_policy, login_locked, login_record_failure, login_reset, new_token, now_ms, overview, policy_hash_of,
+    seed_user, set_user_mfa_secret, sha256_hex, user_mfa, user_password_hash, verify_org_audit, verify_password, Db, Session,
 };
+use crate::mfa::{self, ISSUER as MFA_ISSUER};
 use crate::serve::ClientIdentity;
 #[allow(unused_imports)]
 use axum::Extension;
@@ -41,7 +43,9 @@ pub struct AppState {
     pub login_guard: Arc<LoginGuard>,
 }
 
-/// Failed sign-in limiter. Five failures for one email inside 15 minutes lock that email for 15 minutes.
+/// Legacy in-memory failed sign-in limiter. The API now stores failures in SQLite (`login_failures`),
+/// so lockout survives a server restart. The type is kept so existing constructors keep working.
+#[allow(dead_code)]
 pub struct LoginGuard {
     inner: std::sync::Mutex<HashMap<String, Vec<i64>>>,
     max_failures: usize,
@@ -225,6 +229,9 @@ pub fn admin_router(state: AppState) -> Router {
         .route("/api/enroll", post(enroll))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
+        .route("/api/me/mfa/setup", post(mfa_setup))
+        .route("/api/me/mfa/enable", post(mfa_enable))
+        .route("/api/me/mfa/disable", post(mfa_disable))
         .route("/api/orgs", get(list_orgs).post(create_org))
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/enrollment-tokens", get(list_enrollment_tokens).post(create_enrollment_token))
@@ -268,26 +275,42 @@ async fn health(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
 }
 
 #[derive(Deserialize)]
-struct LoginBody { email: String, password: String }
+struct LoginBody { email: String, password: String, #[serde(default)] code: Option<String> }
+
+fn mfa_required_response(message: &str) -> Response {
+    (StatusCode::UNAUTHORIZED, Json(json!({"error": message, "mfa_required": true}))).into_response()
+}
 
 async fn login(State(st): State<AppState>, Json(body): Json<LoginBody>) -> Result<Response, ApiError> {
     let email = body.email.trim().to_ascii_lowercase();
     if email.len() > 200 || body.password.len() > 500 { return Err(ApiError::bad("Invalid email or password.")); }
     let now = now_ms();
-    if st.login_guard.locked(&email, now) { return Err(ApiError::too_many(LOGIN_LOCKED)); }
-    enum LoginOutcome { Ok(String, i64, String, String, String, bool), Bad, Forbidden }
+    enum LoginOutcome { Ok(String, i64, String, String, String, bool), Bad, Forbidden, MfaCodeRequired, MfaCodeInvalid }
     let outcome = {
         let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
-        let row: Option<(String, String, String, String, String, i64, i64)> = conn.query_row(
-            "SELECT id, org_id, password_hash, role, email, is_platform_admin, disabled FROM users WHERE email = ?1",
-            params![email], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+        // Failures live in SQLite, so a lockout survives a server restart.
+        if login_locked(&conn, &email, now).map_err(ApiError::internal)? { return Err(ApiError::too_many(LOGIN_LOCKED)); }
+        let row: Option<(String, String, String, String, String, i64, i64, Option<String>, i64)> = conn.query_row(
+            "SELECT id, org_id, password_hash, role, email, is_platform_admin, disabled, mfa_secret, mfa_enabled FROM users WHERE email = ?1",
+            params![email], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)),
         ).optional()?;
         match row {
             None => LoginOutcome::Bad,
-            Some((id, org_id, hash, role, email, platform, disabled)) => {
+            Some((id, org_id, hash, role, email, platform, disabled, mfa_secret, mfa_enabled)) => {
                 if disabled != 0 { LoginOutcome::Forbidden }
                 else if !verify_password(&body.password, &hash) { LoginOutcome::Bad }
-                else {
+                else if mfa_enabled != 0 {
+                    let code = body.code.as_deref().map(str::trim).unwrap_or("");
+                    if code.is_empty() { LoginOutcome::MfaCodeRequired }
+                    else if !mfa::verify_totp(mfa_secret.as_deref().unwrap_or(""), code, (now / 1000) as u64) { LoginOutcome::MfaCodeInvalid }
+                    else {
+                        let (token, token_hash) = new_token();
+                        let expires = now + st.session_ttl_ms;
+                        conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?1,?2,?3,?4)", params![token_hash, id, now, expires])?;
+                        audit_append(&conn, &org_id, &format!("user:{email}"), "auth.login", "session", "success", "mfa=true", now).map_err(ApiError::internal)?;
+                        LoginOutcome::Ok(token, expires, id, email, role, platform != 0)
+                    }
+                } else {
                     let (token, token_hash) = new_token();
                     let expires = now + st.session_ttl_ms;
                     conn.execute("INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES (?1,?2,?3,?4)", params![token_hash, id, now, expires])?;
@@ -299,20 +322,33 @@ async fn login(State(st): State<AppState>, Json(body): Json<LoginBody>) -> Resul
     };
     match outcome {
         LoginOutcome::Bad => {
-            st.login_guard.record_failure(&email, now);
+            {
+                let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+                login_record_failure(&conn, &email, now).map_err(ApiError::internal)?;
+            }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            if st.login_guard.locked(&email, now) { Err(ApiError::too_many(LOGIN_LOCKED)) } else { Err(ApiError::unauthorized("Invalid email or password.")) }
+            let locked = {
+                let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+                login_locked(&conn, &email, now).map_err(ApiError::internal)?
+            };
+            if locked { Err(ApiError::too_many(LOGIN_LOCKED)) } else { Err(ApiError::unauthorized("Invalid email or password.")) }
         }
         LoginOutcome::Forbidden => Err(ApiError::forbidden("This user account is disabled.")),
+        // Missing or wrong second factor never counts as a password failure and creates no session.
+        LoginOutcome::MfaCodeRequired => Ok(mfa_required_response("A verification code from your authenticator app is required.")),
+        LoginOutcome::MfaCodeInvalid => Ok(mfa_required_response("The verification code is not correct.")),
         LoginOutcome::Ok(token, expires, id, email, role, platform) => {
-            st.login_guard.reset(&email);
-            let (org_id, org_name): (String, Option<String>) = {
+            {
                 let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
-                let org_id: String = conn.query_row("SELECT org_id FROM users WHERE id = ?1", params![id], |r| r.get(0))?;
+                login_reset(&conn, &email).map_err(ApiError::internal)?;
+            }
+            let (org_id, org_name, mfa_enabled): (String, Option<String>, bool) = {
+                let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+                let (org_id, mfa_enabled): (String, i64) = conn.query_row("SELECT org_id, mfa_enabled FROM users WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 let org_name: Option<String> = conn.query_row("SELECT name FROM orgs WHERE id = ?1", params![org_id], |r| r.get(0)).optional()?;
-                (org_id, org_name)
+                (org_id, org_name, mfa_enabled != 0)
             };
-            let mut resp = Json(json!({"token": token, "expires_at": expires, "user": {"id": id, "email": email, "role": role, "org_id": org_id, "org_name": org_name, "is_platform_admin": platform}})).into_response();
+            let mut resp = Json(json!({"token": token, "expires_at": expires, "user": {"id": id, "email": email, "role": role, "org_id": org_id, "org_name": org_name, "is_platform_admin": platform, "mfa_enabled": mfa_enabled}})).into_response();
             let max_age = (st.session_ttl_ms / 1000).max(60);
             if let Ok(cookie) = HeaderValue::from_str(&session_cookie(&token, max_age)) {
                 resp.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -374,7 +410,59 @@ async fn me(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<Value
     let s = authenticate(&st, &headers)?;
     let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
     let org_name: Option<String> = conn.query_row("SELECT name FROM orgs WHERE id = ?1", params![s.org_id], |r| r.get(0)).optional()?;
-    Ok(Json(json!({"id": s.user_id, "email": s.email, "role": s.role, "org_id": s.org_id, "org_name": org_name, "is_platform_admin": s.is_platform_admin})))
+    let (_, mfa_enabled) = user_mfa(&conn, &s.user_id).map_err(ApiError::internal)?;
+    Ok(Json(json!({"id": s.user_id, "email": s.email, "role": s.role, "org_id": s.org_id, "org_name": org_name, "is_platform_admin": s.is_platform_admin, "mfa_enabled": mfa_enabled})))
+}
+
+// ------------------------------------------------------------------ two-factor authentication (TOTP)
+
+async fn mfa_setup(State(st): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let s = authenticate(&st, &headers)?;
+    let secret = mfa::new_secret();
+    {
+        let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+        set_user_mfa_secret(&conn, &s.user_id, &secret).map_err(ApiError::internal)?;
+        audit_append(&conn, &s.org_id, &format!("user:{}", s.email), "auth.mfa_setup", "user", "success", "pending verification", now_ms()).map_err(ApiError::internal)?;
+    }
+    let otpauth_url = mfa::otpauth_url(MFA_ISSUER, &s.email, &secret);
+    Ok(Json(json!({"secret": secret, "otpauth_url": otpauth_url})))
+}
+
+#[derive(Deserialize)]
+struct MfaEnableBody { code: String }
+
+async fn mfa_enable(State(st): State<AppState>, headers: HeaderMap, Json(body): Json<MfaEnableBody>) -> Result<Json<Value>, ApiError> {
+    let s = authenticate(&st, &headers)?;
+    let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+    let (secret, enabled) = user_mfa(&conn, &s.user_id).map_err(ApiError::internal)?;
+    if enabled { return Err(ApiError::conflict("Two-factor authentication is already enabled.")); }
+    let Some(secret) = secret else { return Err(ApiError::bad("Start two-factor setup first.")); };
+    if !mfa::verify_totp(&secret, &body.code, (now_ms() / 1000) as u64) {
+        return Err(ApiError::bad("The verification code is not correct."));
+    }
+    enable_user_mfa(&conn, &s.user_id).map_err(ApiError::internal)?;
+    audit_append(&conn, &s.org_id, &format!("user:{}", s.email), "auth.mfa_enabled", "user", "success", "", now_ms()).map_err(ApiError::internal)?;
+    Ok(Json(json!({"ok": true, "mfa_enabled": true})))
+}
+
+#[derive(Deserialize)]
+struct MfaDisableBody { password: String, code: String }
+
+async fn mfa_disable(State(st): State<AppState>, headers: HeaderMap, Json(body): Json<MfaDisableBody>) -> Result<Json<Value>, ApiError> {
+    let s = authenticate(&st, &headers)?;
+    if body.password.len() > 500 { return Err(ApiError::bad("Password or verification code is incorrect.")); }
+    let conn = st.db.conn.lock().map_err(|_| ApiError::internal("Database lock poisoned."))?;
+    let (secret, enabled) = user_mfa(&conn, &s.user_id).map_err(ApiError::internal)?;
+    if !enabled { return Err(ApiError::bad("Two-factor authentication is not enabled.")); }
+    let hash = user_password_hash(&conn, &s.user_id).map_err(ApiError::internal)?.unwrap_or_default();
+    let password_ok = verify_password(&body.password, &hash);
+    let code_ok = mfa::verify_totp(secret.as_deref().unwrap_or(""), &body.code, (now_ms() / 1000) as u64);
+    if !password_ok || !code_ok {
+        return Err(ApiError::bad("Password or verification code is incorrect."));
+    }
+    disable_user_mfa(&conn, &s.user_id).map_err(ApiError::internal)?;
+    audit_append(&conn, &s.org_id, &format!("user:{}", s.email), "auth.mfa_disabled", "user", "success", "", now_ms()).map_err(ApiError::internal)?;
+    Ok(Json(json!({"ok": true, "mfa_enabled": false})))
 }
 
 #[derive(Deserialize)]
@@ -993,6 +1081,73 @@ mod tests {
         let map = g.inner.lock().unwrap();
         assert_eq!(map.len(), 1, "expired entries are dropped when the map is full");
         assert!(map.contains_key("fresh@x.test"));
+    }
+
+    #[test]
+    fn db_lockout_survives_reopen_and_prunes_expired_rows() {
+        let base = std::env::temp_dir().join(format!("guardpilot-fleet-lockout-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&base).unwrap();
+        let path = base.join("fleet.db");
+        let t0 = 5_000_000i64;
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            for i in 0..4 { login_record_failure(&conn, "a@b.c", t0 + i).unwrap(); }
+            assert!(!login_locked(&conn, "a@b.c", t0 + 5).unwrap());
+            login_record_failure(&conn, "a@b.c", t0 + 5).unwrap();
+            assert!(login_locked(&conn, "a@b.c", t0 + 6).unwrap());
+            assert!(!login_locked(&conn, "other@b.c", t0 + 6).unwrap(), "one email does not lock another");
+            login_record_failure(&conn, "old@b.c", t0).unwrap();
+        }
+        let window = crate::db::LOGIN_WINDOW_MS;
+        {
+            // Reopening the same file simulates a server restart.
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            assert!(login_locked(&conn, "a@b.c", t0 + window - 1).unwrap(), "lockout survives a restart");
+            assert!(!login_locked(&conn, "a@b.c", t0 + window).unwrap(), "lock ends when the oldest failure leaves the window");
+            // At t0 + window the rows recorded at t0 are outside the window; rows at t0+1..t0+5 are still inside.
+            assert_eq!(crate::db::login_prune_expired(&conn, t0 + window).unwrap(), 2);
+            let left: i64 = conn.query_row("SELECT COUNT(*) FROM login_failures", [], |r| r.get(0)).unwrap();
+            assert_eq!(left, 4, "the four failures at t0+1..t0+5 are still inside the window");
+            assert_eq!(crate::db::login_prune_expired(&conn, t0 + window + 10).unwrap(), 4);
+            let left: i64 = conn.query_row("SELECT COUNT(*) FROM login_failures", [], |r| r.get(0)).unwrap();
+            assert_eq!(left, 0, "expired rows are removed");
+            login_record_failure(&conn, "a@b.c", t0 + window + 1).unwrap();
+            login_reset(&conn, "a@b.c").unwrap();
+            assert!(!login_locked(&conn, "a@b.c", t0 + window + 2).unwrap(), "a successful login clears failures");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn db_mfa_secret_enable_disable_round_trip() {
+        let base = std::env::temp_dir().join(format!("guardpilot-fleet-mfa-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&base).unwrap();
+        let path = base.join("fleet.db");
+        let now = 6_000_000i64;
+        let user_id = {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            create_org_with_default_policy(&conn, "org-1", "Org", "test", now).unwrap();
+            let id = seed_user(&conn, "org-1", "mfa@example.test", "Password-123!", "owner", true, now).unwrap();
+            assert_eq!(user_mfa(&conn, &id).unwrap(), (None, false));
+            set_user_mfa_secret(&conn, &id, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+            assert_eq!(user_mfa(&conn, &id).unwrap(), (Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".to_string()), false));
+            enable_user_mfa(&conn, &id).unwrap();
+            assert!(user_mfa(&conn, &id).unwrap().1);
+            id
+        };
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.conn.lock().unwrap();
+            let (secret, enabled) = user_mfa(&conn, &user_id).unwrap();
+            assert!(enabled, "MFA state survives a restart");
+            assert_eq!(secret.as_deref(), Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"));
+            disable_user_mfa(&conn, &user_id).unwrap();
+            assert_eq!(user_mfa(&conn, &user_id).unwrap(), (None, false));
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

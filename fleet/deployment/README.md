@@ -19,11 +19,22 @@ docker compose logs -f fleet-server
 
 On first start the server generates a local CA and server certificate in `<data>/tls/`. Browsers show a certificate warning until you trust `ca-cert.pem`. Agents require `FLEET_CA_CERT` pointing at that CA file.
 
+The server certificate is valid for 365 days. The server checks it at startup and once a day. When the certificate is missing, unreadable, or expires within `FLEET_CERT_RENEW_DAYS` days (default 30), the server writes a new `server-cert.pem` and `server-key.pem` signed by the existing CA. The CA files are never replaced, so agents keep trusting the CA and do not need to enroll again. A certificate renewed by the daily check is used after the server restarts (`docker compose restart fleet-server`); a certificate renewed at startup is used at once. If you use `FLEET_PUBLIC_HOSTS`, add a new host there and renew (or wait for the renew window) so the new name is in the certificate.
+
 ## Backup and restore
 
-All state is in the SQLite database, TLS keys and the console build inside the data volume.
+The server makes automatic backups. Every `FLEET_BACKUP_INTERVAL_HOURS` hours (default 24, `0` turns it off) it creates a folder `backup-YYYYMMDD-HHMMSS` inside `FLEET_BACKUP_DIR` (default `<data>/backups`; in Docker Compose this is `/backups`, the `./backups` folder on the host). Each folder holds a consistent copy of `fleet.db` (made with SQLite `VACUUM INTO` while the server runs) and a copy of the `tls/` folder. Only the newest `FLEET_BACKUP_KEEP` folders (default 7) are kept; older ones are deleted. The first backup runs at server startup. A failed backup is logged and does not stop the server.
 
-Backup (online, consistent):
+To restore an automatic backup:
+
+1. Stop the server (`docker compose stop fleet-server`, or stop the server process).
+2. Copy `backup-YYYYMMDD-HHMMSS/fleet.db` over `<data>/fleet.db` and delete any old `fleet.db-wal` / `fleet.db-shm` files next to it.
+3. Copy the files from `backup-YYYYMMDD-HHMMSS/tls/` over `<data>/tls/`.
+4. Start the server and log in. Agents continue with their existing certificates because the CA and device rows are restored together.
+
+Keep backup folders private like the data folder: they contain password hashes, session hashes, device inventory, events, incidents, the audit chain and the CA private key.
+
+Manual backup of a running server (online, consistent) also works:
 
 ```bash
 docker compose exec fleet-server sh -c 'sqlite3 /data/fleet.db ".backup /backups/fleet-$(date +%Y%m%d-%H%M%S).db"' 2>/dev/null \
@@ -85,5 +96,6 @@ Notes: the service runs as LocalSystem by default, so Windows firewall actions w
 ## Limits
 
 - Single-node SQLite only; no PostgreSQL adapter is implemented.
-- No built-in TLS certificate renewal tooling beyond per-device certificate rotation; the server certificate is regenerated only when the `tls/` folder is removed (which invalidates pinned CA trust).
-- No automatic backup scheduler.
+- Automatic backups run only while the server is running and are kept on the same host volume by default; copy them to another machine for disaster recovery.
+- The server certificate is renewed automatically, but the CA certificate itself does not expire and is never rotated. To replace the CA you must remove `tls/` and enroll all agents again.
+- A certificate renewed by the daily background check needs a server restart to take effect; renewal at startup takes effect at once.
