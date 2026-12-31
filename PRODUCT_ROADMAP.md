@@ -30,6 +30,6 @@ Status values: NOT STARTED · IN DEVELOPMENT · IMPLEMENTED · TESTING · VERIFI
 - Status: **NOT STARTED** (crates are implemented and tested; Home app integration is not done).
 
 ## Phase 5 — Production hardening
-- Done so far: Fleet login lockout (in memory), CSP and security headers, HttpOnly cookie session.
-- Signed installers/notarization, PostgreSQL adapter for Fleet, automatic backup, server certificate rotation, macOS/Linux native verification, ETW/Endpoint Security/eBPF event sources, Windows service mode for agent, unattended UAC validation, MFA/SSO, persistent lockout.
+- Done so far: Fleet login lockout (in memory), CSP and security headers, HttpOnly cookie session, agent Windows service mode (`--service`, documented install/uninstall; live service run not verified yet).
+- Signed installers/notarization, PostgreSQL adapter for Fleet, automatic backup, server certificate rotation, macOS/Linux native verification, ETW/Endpoint Security/eBPF event sources, unattended UAC validation, MFA/SSO, persistent lockout.
 - Status: **IN DEVELOPMENT** (partly done).
