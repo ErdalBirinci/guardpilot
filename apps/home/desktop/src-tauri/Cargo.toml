@@ -23,6 +23,7 @@ guardpilot-core.workspace = true
 guardpilot-platform.workspace = true
 guardpilot-database.workspace = true
 guardpilot-licensing-engine.workspace = true
+guardpilot-local-ai.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

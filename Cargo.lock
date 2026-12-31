@@ -1582,6 +1582,7 @@ dependencies = [
  "guardpilot-core",
  "guardpilot-database",
  "guardpilot-licensing-engine",
+ "guardpilot-local-ai",
  "guardpilot-platform",
  "hex",
  "notify",

@@ -72,6 +72,8 @@ pub fn run() {
             commands::list_actions,
             commands::get_settings,
             commands::update_settings,
+            commands::get_ai_settings,
+            commands::set_ai_settings,
             commands::get_license,
             commands::install_license,
             commands::remove_license,

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, Bell, CheckCircle2, Database, FolderOpen, Globe, HardDrive, KeyRound, Lock, Moon, RefreshCw, Save, ShieldCheck, Sun, Trash2, Upload, Wrench,
+  AlertTriangle, Bell, Bot, CheckCircle2, Database, FolderOpen, Globe, HardDrive, KeyRound, Lock, Moon, RefreshCw, Save, ShieldCheck, Sun, Trash2, Upload, Wrench,
 } from "lucide-react";
 import { call, errorText, onAppEvent } from "../lib/api";
 import { capabilityClass, capabilityStateLabel, cx, formatDateTime, formatTime, relativeTime, shortHash, titleCase } from "../lib/format";
 import { usePoll } from "../hooks/useApi";
 import type { PageProps } from "../nav";
-import type { DashboardData, FeedInfo, ImportResult, LicenseInfo, MaintenanceResult, SelfProtectionStatus, SensorHealth, SettingsData } from "../types";
+import type { AiSettingsInput, AiSettingsView, DashboardData, FeedInfo, ImportResult, LicenseInfo, MaintenanceResult, SelfProtectionStatus, SensorHealth, SettingsData } from "../types";
 import { Badge, ErrorBanner, InfoTip, Spinner, useToast } from "../components/ui";
 
 interface SettingsPageProps extends PageProps {
@@ -51,6 +51,10 @@ export default function SettingsPage({ mode, bootstrap, settings, onSaveSettings
   const [licenseText, setLicenseText] = useState("");
   const [licenseBusy, setLicenseBusy] = useState(false);
   const [licenseError, setLicenseError] = useState<string | null>(null);
+  const [aiView, setAiView] = useState<AiSettingsView | null>(null);
+  const [aiDraft, setAiDraft] = useState<AiSettingsInput | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const license = usePoll(() => call<LicenseInfo>("get_license"), [], 15000);
@@ -60,6 +64,36 @@ export default function SettingsPage({ mode, bootstrap, settings, onSaveSettings
 
   useEffect(() => { setRetention(String(settings.retentionDays)); }, [settings.retentionDays]);
   useEffect(() => { setKeyInput(settings.intelPublicKey); }, [settings.intelPublicKey]);
+
+  const applyAiView = (v: AiSettingsView) => {
+    setAiView(v);
+    setAiDraft({ mode: v.mode, runtime: v.runtime, model: v.model, runtimePath: v.runtimePath, maxContextChars: v.maxContextChars, timeoutSeconds: v.timeoutSeconds });
+  };
+  const loadAi = async () => {
+    try {
+      setAiError(null);
+      applyAiView(await call<AiSettingsView>("get_ai_settings"));
+    } catch (e) {
+      setAiError(errorText(e));
+    }
+  };
+  useEffect(() => { void loadAi(); }, []);
+
+  const patchAi = (p: Partial<AiSettingsInput>) => setAiDraft((d) => (d ? { ...d, ...p } : d));
+  const saveAi = async () => {
+    if (!aiDraft) return;
+    setAiError(null);
+    setAiBusy(true);
+    try {
+      const v = await call<AiSettingsView>("set_ai_settings", { settings: aiDraft });
+      applyAiView(v);
+      toast.push(v.mode === "local-llm" && v.localModelReady ? "Local AI settings saved. The assistant will use the configured local model." : "Local AI settings saved.", "success");
+    } catch (e) {
+      setAiError(errorText(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   useEffect(() => {
     const unlisteners: Array<() => void> = [];
@@ -230,6 +264,78 @@ export default function SettingsPage({ mode, bootstrap, settings, onSaveSettings
 
       <div className="card card-pad">
         <div className="card-head">
+          <div><h3 className="card-title">Security assistant and local AI</h3><p className="card-sub">The assistant works fully offline. Deterministic mode uses the built-in engine. Local model mode runs a language model already installed on this computer (Ollama CLI or a local llama.cpp runtime). GuardPilot never downloads models and never contacts an external AI service.</p></div>
+          <Bot size={17} className="muted" />
+        </div>
+        {!aiDraft || !aiView ? (
+          <div className="stack-sm">
+            {aiError ? <ErrorBanner message={aiError} /> : <div className="row muted small"><Spinner size={14} /> Reading local AI settings…</div>}
+          </div>
+        ) : (
+          <div className="grid-2">
+            <div className="stack">
+              <div>
+                <div className="label" style={{ marginBottom: 6 }}>Assistant mode</div>
+                <div className="seg" role="group" aria-label="Assistant mode">
+                  <button className={cx("seg-btn", aiDraft.mode === "deterministic" && "active")} onClick={() => patchAi({ mode: "deterministic" })}>Deterministic</button>
+                  <button className={cx("seg-btn", aiDraft.mode === "local-llm" && "active")} disabled={!aiView.localAiEntitled} title={aiView.localAiEntitled ? undefined : "Needs a valid Premium license"} onClick={() => patchAi({ mode: "local-llm" })}>Local model</button>
+                </div>
+                <div className="hint" style={{ marginTop: 7 }}>{aiDraft.mode === "local-llm" ? "The local model rewrites the answer prose from the same GuardPilot evidence. Facts, evidence, classifications and scores still come from the deterministic engine. If the model is missing, slow or fails, the deterministic answer is used with a visible warning." : "Recommended default. The same data and question always give the same answer. No model is needed."}</div>
+                {!aiView.localAiEntitled && <div className="hint" style={{ marginTop: 4 }}>Local model mode is a Premium entitlement. Install a valid Premium license to enable it. <InfoTip>Deterministic answers keep working on every plan.</InfoTip></div>}
+              </div>
+              <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
+                <div className="field" style={{ width: 170 }}>
+                  <label className="label" htmlFor="ai-runtime">Local runtime</label>
+                  <select id="ai-runtime" className="input" value={aiDraft.runtime} onChange={(e) => patchAi({ runtime: e.target.value })}>
+                    <option value="ollama">Ollama CLI</option>
+                    <option value="llama.cpp">llama.cpp compatible</option>
+                  </select>
+                </div>
+                <div className="field" style={{ width: 220 }}>
+                  <label className="label" htmlFor="ai-model">Model name or .gguf path</label>
+                  <input id="ai-model" className="input mono" placeholder={aiDraft.runtime === "ollama" ? "for example llama3.2:3b" : "C:\\models\\model.gguf"} value={aiDraft.model} onChange={(e) => patchAi({ model: e.target.value })} spellCheck={false} />
+                </div>
+              </div>
+              {aiDraft.runtime === "llama.cpp" && (
+                <div className="field">
+                  <label className="label" htmlFor="ai-runtime-path">llama.cpp runtime executable path</label>
+                  <input id="ai-runtime-path" className="input mono" placeholder="C:\\tools\\llama-cli.exe" value={aiDraft.runtimePath ?? ""} onChange={(e) => patchAi({ runtimePath: e.target.value })} spellCheck={false} />
+                </div>
+              )}
+              <div className="row" style={{ alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
+                <div className="field" style={{ width: 150 }}>
+                  <label className="label" htmlFor="ai-context">Max evidence characters</label>
+                  <input id="ai-context" className="input" type="number" min={1000} max={200000} step={1000} value={aiDraft.maxContextChars} onChange={(e) => patchAi({ maxContextChars: Number(e.target.value) })} />
+                </div>
+                <div className="field" style={{ width: 140 }}>
+                  <label className="label" htmlFor="ai-timeout">Timeout (seconds)</label>
+                  <input id="ai-timeout" className="input" type="number" min={5} max={600} value={aiDraft.timeoutSeconds} onChange={(e) => patchAi({ timeoutSeconds: Number(e.target.value) })} />
+                </div>
+                <button className="btn btn-primary" onClick={() => void saveAi()} disabled={aiBusy}>{aiBusy ? <Spinner size={14} /> : <Save size={14} />} Save AI settings</button>
+              </div>
+              {aiError && <ErrorBanner message={aiError} />}
+            </div>
+            <div className="stack">
+              <div className="panel">
+                <div className="between" style={{ gap: 8 }}>
+                  <span className="strong small">Local runtime status</span>
+                  <Badge tone={aiView.localModelReady ? "green" : aiView.runtimeFound ? "amber" : "grey"}>{aiView.localModelReady ? "Local model ready" : aiView.runtimeFound ? "Runtime found" : "Not found"}</Badge>
+                </div>
+                <div className="tiny muted" style={{ marginTop: 5, lineHeight: 1.55 }}>{aiView.runtimeNote}</div>
+                {aiDraft.model.trim() !== "" && aiDraft.mode === "local-llm" && !aiView.localModelReady && <div className="hint" style={{ marginTop: 5 }}>The configured local model is not ready. Answers use the deterministic engine with a warning until it is.</div>}
+                {aiView.mode === "local-llm" && <div className="hint" style={{ marginTop: 5 }}>Saved mode: local model. If the runtime is missing at question time, the deterministic answer is returned with a warning.</div>}
+              </div>
+              <div className="panel">
+                <div className="strong small" style={{ marginBottom: 5 }}>Setting up a local model (optional)</div>
+                <ul className="small muted" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>{aiView.guidance.map((g, i) => <li key={i}>{g}</li>)}</ul>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card card-pad">
+        <div className="card-head">
           <div><h3 className="card-title">Intelligence feeds and trust key</h3><p className="card-sub">Feeds must be signed with Ed25519 and match your trusted public key. Importing works entirely offline from a file.</p></div>
           <KeyRound size={17} className="muted" />
         </div>
@@ -328,7 +434,7 @@ export default function SettingsPage({ mode, bootstrap, settings, onSaveSettings
               <div className="hint">
                 <strong style={{ color: "var(--text)" }}>Always included:</strong> detection, live monitoring, critical alerts and protection actions.{" "}
                 <strong style={{ color: "var(--text)" }}>Premium adds:</strong> history retention up to {license.data.entitlements.max_retention_days} day{license.data.entitlements.max_retention_days === 1 ? "" : "s"} and all report types (weekly, monthly, application security and vulnerability reports).
-                {!license.data.entitlements.local_ai_available && " Local AI explanations are a Premium entitlement; they are not wired into Home in this version yet."}
+                {!license.data.entitlements.local_ai_available && " Local model mode for the assistant is a Premium entitlement; deterministic explanations work on every plan."}
               </div>
             </div>
             <div className="stack">
@@ -456,7 +562,7 @@ export default function SettingsPage({ mode, bootstrap, settings, onSaveSettings
             <Badge tone="green">Always off</Badge>
           </div>
           <div className="toggle-row">
-            <div><div className="strong small">External AI services</div><div className="hint">None. The Security Assistant is a local deterministic engine that reads your local records only.</div></div>
+            <div><div className="strong small">External AI services</div><div className="hint">None. The Security Assistant uses the local deterministic engine, plus an optional local model you configure yourself. Nothing is sent to the internet.</div></div>
             <Badge tone="green">Not used</Badge>
           </div>
           <div className="toggle-row">

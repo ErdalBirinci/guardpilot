@@ -448,6 +448,26 @@ export interface AssistantAnswer {
   uncertainty: string;
   intent: string;
   provider: string;
+  model?: string | null;
+  usedFallback?: boolean;
+  warning?: string | null;
+}
+
+export interface AiSettingsInput {
+  mode: string;
+  runtime: string;
+  model: string;
+  runtimePath: string | null;
+  maxContextChars: number;
+  timeoutSeconds: number;
+}
+
+export interface AiSettingsView extends AiSettingsInput {
+  runtimeFound: boolean;
+  runtimeNote: string;
+  guidance: string[];
+  localModelReady: boolean;
+  localAiEntitled: boolean;
 }
 
 export interface AssistantMessageRow {

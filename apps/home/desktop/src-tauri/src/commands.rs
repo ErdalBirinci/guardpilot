@@ -7,8 +7,9 @@ use chrono::TimeZone;
 use guardpilot_core::assistant::answer_question;
 use guardpilot_core::intel::{self, match_vulnerabilities, parse_threat_items, parse_vulnerability_items, verify_feed};
 use guardpilot_core::models::*;
+use guardpilot_local_ai::{AiConfig, AiResponse};
 use guardpilot_platform as platform;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -506,6 +507,55 @@ pub async fn import_feed(app: AppHandle, state: Shared<'_>, session: String, kin
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ai_config_building_trims_and_drops_empty_runtime_path() {
+        let cfg = build_ai_config(" local-llm ", " llama.cpp ", " model.gguf ", Some("   "), 12_000, 60);
+        assert_eq!(cfg.mode, "local-llm");
+        assert_eq!(cfg.runtime, "llama.cpp");
+        assert_eq!(cfg.model, "model.gguf");
+        assert!(cfg.runtime_path.is_none());
+        cfg.validate().unwrap();
+    }
+
+    #[test]
+    fn invalid_ai_settings_fail_validation() {
+        assert!(build_ai_config("cloud", "ollama", "", None, 12_000, 60).validate().is_err());
+        assert!(build_ai_config("deterministic", "ollama", "", None, 10, 60).validate().is_err());
+        assert!(build_ai_config("deterministic", "ollama", "", None, 12_000, 1).validate().is_err());
+        assert!(build_ai_config("deterministic", "remote-api", "", None, 12_000, 60).validate().is_err());
+    }
+
+    #[test]
+    fn deterministic_mode_reply_has_no_fallback_and_keeps_intent() {
+        let ctx = AssistantContext::default();
+        let cfg = AiConfig::default();
+        let ai = guardpilot_local_ai::generate_explanation(&cfg, "Is my computer safe right now?", &ctx, "{}");
+        let reply = reply_from_ai("Is my computer safe right now?", &ctx, &ai);
+        assert_eq!(reply.answer.provider, "deterministic");
+        assert!(!reply.used_fallback);
+        assert!(reply.model.is_none());
+        assert!(reply.warning.is_none());
+        assert!(!reply.answer.answer.trim().is_empty());
+        assert_eq!(reply.answer.intent, answer_question("Is my computer safe right now?", &ctx).intent);
+    }
+
+    #[test]
+    fn local_mode_without_model_falls_back_with_honest_warning() {
+        let ctx = AssistantContext::default();
+        let cfg = build_ai_config("local-llm", "ollama", "", None, 12_000, 60);
+        let ai = guardpilot_local_ai::generate_explanation(&cfg, "What changed?", &ctx, "{}");
+        let reply = reply_from_ai("What changed?", &ctx, &ai);
+        assert_eq!(reply.answer.provider, "deterministic");
+        assert!(reply.used_fallback);
+        assert!(reply.warning.unwrap_or_default().contains("Deterministic explanation used"));
+        assert!(reply.model.is_none());
+    }
+}
+
 // ------------------------------------------------------------------ assistant
 
 #[tauri::command]
@@ -514,8 +564,39 @@ pub async fn assistant_history(state: Shared<'_>, session: String) -> Result<Vec
     Ok(state.db.list_assistant_messages(100).await)
 }
 
+/// Assistant reply returned to the UI. The deterministic fields keep the same shape as before;
+/// `model`, `usedFallback` and `warning` describe whether a local model was used or skipped.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantReply {
+    #[serde(flatten)]
+    pub answer: AssistantAnswer,
+    pub model: Option<String>,
+    pub used_fallback: bool,
+    pub warning: Option<String>,
+}
+
+fn reply_from_ai(question: &str, ctx: &AssistantContext, ai: &AiResponse) -> AssistantReply {
+    // Intent comes from the deterministic engine; the local model only changes answer prose.
+    let intent = answer_question(question, ctx).intent;
+    AssistantReply {
+        answer: AssistantAnswer {
+            answer: ai.answer.clone(),
+            facts: ai.facts.clone(),
+            evidence: ai.evidence.clone(),
+            suggestions: ai.suggestions.clone(),
+            uncertainty: ai.uncertainty.clone(),
+            intent,
+            provider: ai.provider.clone(),
+        },
+        model: ai.model.clone(),
+        used_fallback: ai.used_fallback,
+        warning: ai.warning.clone(),
+    }
+}
+
 #[tauri::command]
-pub async fn assistant_ask(state: Shared<'_>, session: String, question: String, focus_alert_id: Option<String>) -> Result<AssistantAnswer, String> {
+pub async fn assistant_ask(state: Shared<'_>, session: String, question: String, focus_alert_id: Option<String>) -> Result<AssistantReply, String> {
     auth(&state, &session)?;
     let q = question.trim().to_string();
     if q.len() > 2000 {
@@ -523,12 +604,142 @@ pub async fn assistant_ask(state: Shared<'_>, session: String, question: String,
     }
     let focus = focus_alert_id.filter(|s| !s.trim().is_empty());
     let ctx = runtime::build_assistant_context(&state, focus.as_deref()).await;
-    let answer = answer_question(&q, &ctx);
+    let cfg = read_ai_config(&state).await;
+    if cfg.mode == "local-llm" && !license::entitlements(&state).local_ai_available {
+        // A configured local model never runs without the Premium entitlement that covers it.
+        let mut answer = answer_question(&q, &ctx);
+        answer.provider = "deterministic".into();
+        let reply = AssistantReply {
+            answer,
+            model: None,
+            used_fallback: true,
+            warning: Some("Local AI explanations need a valid GuardPilot Home Premium license. Deterministic explanation used.".into()),
+        };
+        if !q.is_empty() {
+            state.db.add_assistant_message("user", &q, &[]).await;
+            state.db.add_assistant_message("assistant", &reply.answer.answer, &reply.answer.evidence).await;
+        }
+        return Ok(reply);
+    }
+    let context_json = serde_json::to_string(&ctx).unwrap_or_else(|_| "{}".into());
+    let cfg_task = cfg.clone();
+    let q_task = q.clone();
+    let ctx_task = ctx.clone();
+    // The local runtime is an external process with a timeout, so keep it off the async workers.
+    let ai = tokio::task::spawn_blocking(move || {
+        guardpilot_local_ai::generate_explanation(&cfg_task, &q_task, &ctx_task, &context_json)
+    })
+    .await
+    .map_err(|e| format!("The local assistant task failed: {e}"))?;
+    let reply = reply_from_ai(&q, &ctx, &ai);
     if !q.is_empty() {
         state.db.add_assistant_message("user", &q, &[]).await;
-        state.db.add_assistant_message("assistant", &answer.answer, &answer.evidence).await;
+        state.db.add_assistant_message("assistant", &reply.answer.answer, &reply.answer.evidence).await;
     }
-    Ok(answer)
+    Ok(reply)
+}
+
+// ------------------------------------------------------------------ local AI settings
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettingsInput {
+    pub mode: String,
+    pub runtime: String,
+    pub model: String,
+    pub runtime_path: Option<String>,
+    pub max_context_chars: usize,
+    pub timeout_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiSettingsView {
+    pub mode: String,
+    pub runtime: String,
+    pub model: String,
+    pub runtime_path: Option<String>,
+    pub max_context_chars: usize,
+    pub timeout_seconds: u64,
+    pub runtime_found: bool,
+    pub runtime_note: String,
+    pub guidance: Vec<String>,
+    /// True only when local mode is selected, the runtime was found and a model is set.
+    pub local_model_ready: bool,
+    /// Local AI explanations need a valid Premium license.
+    pub local_ai_entitled: bool,
+}
+
+fn build_ai_config(mode: &str, runtime: &str, model: &str, runtime_path: Option<&str>, max_context_chars: usize, timeout_seconds: u64) -> AiConfig {
+    AiConfig {
+        mode: mode.trim().to_string(),
+        runtime: runtime.trim().to_string(),
+        model: model.trim().to_string(),
+        runtime_path: runtime_path.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        max_context_chars,
+        timeout_seconds,
+    }
+}
+
+fn ai_view(cfg: &AiConfig, local_ai_entitled: bool) -> AiSettingsView {
+    let status = guardpilot_local_ai::runtime_status(cfg);
+    AiSettingsView {
+        mode: cfg.mode.clone(),
+        runtime: cfg.runtime.clone(),
+        model: cfg.model.clone(),
+        runtime_path: cfg.runtime_path.clone(),
+        max_context_chars: cfg.max_context_chars,
+        timeout_seconds: cfg.timeout_seconds,
+        runtime_found: status.local_runtime_found,
+        runtime_note: status.note,
+        guidance: guardpilot_local_ai::model_install_guidance().into_iter().map(|s| s.to_string()).collect(),
+        local_model_ready: cfg.mode == "local-llm" && status.local_runtime_found && !cfg.model.trim().is_empty(),
+        local_ai_entitled,
+    }
+}
+
+async fn read_ai_config(state: &Arc<AppState>) -> AiConfig {
+    let d = AiConfig::default();
+    let runtime_path = state.db.get_setting("ai_runtime_path", "").await;
+    build_ai_config(
+        &state.db.get_setting("ai_mode", &d.mode).await,
+        &state.db.get_setting("ai_runtime", &d.runtime).await,
+        &state.db.get_setting("ai_model", &d.model).await,
+        if runtime_path.is_empty() { None } else { Some(runtime_path.as_str()) },
+        state.db.get_setting("ai_max_context_chars", &d.max_context_chars.to_string()).await.parse::<usize>().unwrap_or(d.max_context_chars),
+        state.db.get_setting("ai_timeout_seconds", &d.timeout_seconds.to_string()).await.parse::<u64>().unwrap_or(d.timeout_seconds),
+    )
+}
+
+#[tauri::command]
+pub async fn get_ai_settings(state: Shared<'_>, session: String) -> Result<AiSettingsView, String> {
+    auth(&state, &session)?;
+    let cfg = read_ai_config(&state).await;
+    let entitled = license::entitlements(&state).local_ai_available;
+    tokio::task::spawn_blocking(move || ai_view(&cfg, entitled)).await.map_err(|e| format!("Could not read the local AI status: {e}"))
+}
+
+#[tauri::command]
+pub async fn set_ai_settings(state: Shared<'_>, session: String, settings: AiSettingsInput) -> Result<AiSettingsView, String> {
+    auth(&state, &session)?;
+    let cfg = build_ai_config(&settings.mode, &settings.runtime, &settings.model, settings.runtime_path.as_deref(), settings.max_context_chars, settings.timeout_seconds);
+    cfg.validate().map_err(|e| format!("{e} AI settings were not changed."))?;
+    let entitled = license::entitlements(&state).local_ai_available;
+    if cfg.mode == "local-llm" && !entitled {
+        return Err("Local AI explanations need a valid GuardPilot Home Premium license. The deterministic engine stays active. AI settings were not changed.".into());
+    }
+    state.db.set_setting("ai_mode", &cfg.mode).await?;
+    state.db.set_setting("ai_runtime", &cfg.runtime).await?;
+    state.db.set_setting("ai_model", &cfg.model).await?;
+    state.db.set_setting("ai_runtime_path", cfg.runtime_path.as_deref().unwrap_or("")).await?;
+    state.db.set_setting("ai_max_context_chars", &cfg.max_context_chars.to_string()).await?;
+    state.db.set_setting("ai_timeout_seconds", &cfg.timeout_seconds.to_string()).await?;
+    let view = tokio::task::spawn_blocking({ let cfg = cfg.clone(); move || ai_view(&cfg, entitled) }).await.map_err(|e| format!("Could not read the local AI status: {e}"))?;
+    state.db.audit("ai_settings_updated", "local-settings", "success", &format!(
+        "Assistant mode {}, runtime {}, model {}; local model {}. No data leaves this computer.",
+        cfg.mode, cfg.runtime, if cfg.model.is_empty() { "(none)" } else { cfg.model.as_str() }, if view.local_model_ready { "ready" } else { "not ready" }
+    )).await;
+    Ok(view)
 }
 
 // ------------------------------------------------------------------ protection center

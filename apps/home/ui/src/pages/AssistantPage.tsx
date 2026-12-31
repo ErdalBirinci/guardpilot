@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, CheckCircle2, Info, RefreshCw, Send, ShieldAlert, Sparkles, User, X } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, Info, RefreshCw, Send, ShieldAlert, Sparkles, User, X } from "lucide-react";
 import { call, errorText } from "../lib/api";
 import { cx, formatTime } from "../lib/format";
 import type { PageProps } from "../nav";
@@ -15,6 +15,9 @@ interface ChatMessage {
   suggestions?: string[];
   uncertainty?: string;
   provider?: string;
+  model?: string | null;
+  usedFallback?: boolean;
+  warning?: string | null;
   intent?: string;
   createdAt: number;
 }
@@ -92,6 +95,9 @@ export default function AssistantPage({ mode, onNavigate, context }: PageProps) 
         suggestions: answer.suggestions,
         uncertainty: answer.uncertainty,
         provider: answer.provider,
+        model: answer.model ?? null,
+        usedFallback: answer.usedFallback ?? false,
+        warning: answer.warning ?? null,
         intent: answer.intent,
         createdAt: Date.now(),
       }]);
@@ -134,7 +140,7 @@ export default function AssistantPage({ mode, onNavigate, context }: PageProps) 
         <div>
           <h2 style={{ margin: 0, fontSize: 19, letterSpacing: "-0.02em" }}>Ask about your actual security findings</h2>
           <p className="small muted" style={{ margin: "4px 0 0", maxWidth: 840 }}>
-            The assistant explains what GuardPilot recorded on this computer, using a deterministic local engine. It does not use an external AI service, it cannot change your system, and it will say when the local data is not enough to answer.
+            The assistant explains what GuardPilot recorded on this computer, using a deterministic local engine. You can also select an optional local model in Settings; it runs on this computer only. The assistant never uses an external AI service, it cannot change your system, and it will say when the local data is not enough to answer.
           </p>
         </div>
         <Badge tone="green"><Sparkles size={12} /> Works offline</Badge>
@@ -178,6 +184,12 @@ export default function AssistantPage({ mode, onNavigate, context }: PageProps) 
                   {m.role === "assistant" && m.uncertainty && (
                     <div className="msg-note"><Info size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />{m.uncertainty}</div>
                   )}
+                  {m.role === "assistant" && m.warning && (
+                    <div className="msg-note" role="note">
+                      {m.usedFallback ? <AlertTriangle size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} /> : <Info size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />}
+                      {m.warning}
+                    </div>
+                  )}
                   {m.role === "assistant" && m.suggestions && m.suggestions.length > 0 && !busy && (
                     <div className="row" style={{ marginTop: 9, gap: 6 }}>
                       {m.suggestions.slice(0, 3).map((s, i) => (
@@ -187,7 +199,7 @@ export default function AssistantPage({ mode, onNavigate, context }: PageProps) 
                   )}
                   <div className="row" style={{ marginTop: 8, gap: 6 }}>
                     <span className="tiny faint">{formatTime(m.createdAt, true)}</span>
-                    {m.role === "assistant" && m.provider && <span className="tiny faint">· {m.provider}</span>}
+                    {m.role === "assistant" && m.provider && <span className="tiny faint">· {m.provider}{m.model ? ` · ${m.model}` : ""}{m.usedFallback ? " · fallback" : ""}</span>}
                   </div>
                 </div>
               </div>
@@ -235,7 +247,7 @@ export default function AssistantPage({ mode, onNavigate, context }: PageProps) 
             <div className="card-head"><div><h3 className="card-title">How answers are made</h3><p className="card-sub">No cloud, no guesswork.</p></div><Bot size={16} className="muted" /></div>
             <div className="stack-sm small muted">
               <div className="row" style={{ gap: 7, alignItems: "flex-start" }}><CheckCircle2 size={14} style={{ flex: "none", marginTop: 2, color: "var(--green)" }} /><span>Reads your local alerts, events, health scores, changes and vulnerabilities.</span></div>
-              <div className="row" style={{ gap: 7, alignItems: "flex-start" }}><CheckCircle2 size={14} style={{ flex: "none", marginTop: 2, color: "var(--green)" }} /><span>Uses a deterministic explanation engine. The same data and question give the same answer.</span></div>
+              <div className="row" style={{ gap: 7, alignItems: "flex-start" }}><CheckCircle2 size={14} style={{ flex: "none", marginTop: 2, color: "var(--green)" }} /><span>Uses a deterministic explanation engine by default. The same data and question give the same answer. If you enable a local model in Settings, it can reword the answer from the same evidence, and the deterministic answer is used when the model is missing or fails.</span></div>
               <div className="row" style={{ gap: 7, alignItems: "flex-start" }}><CheckCircle2 size={14} style={{ flex: "none", marginTop: 2, color: "var(--green)" }} /><span>Separates observed facts from uncertainty and never contacts an external AI service.</span></div>
               <div className="row" style={{ gap: 7, alignItems: "flex-start" }}><Info size={14} style={{ flex: "none", marginTop: 2, color: "var(--blue)" }} /><span>The assistant cannot block, quarantine or change anything. Use Protection Center and approve each action yourself.</span></div>
             </div>
