@@ -1,0 +1,21 @@
+{
+  "name": "guardpilot-ecosystem",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "web:build": "npm --prefix apps/home/ui run build",
+    "build:web:home": "npm --prefix apps/home/ui run build",
+    "build:web:advanced": "npm --prefix apps/advanced/ui run build",
+    "build:web:fleet": "npm --prefix apps/fleet-console/ui run build",
+    "test:rust": "cargo test --workspace",
+    "test:web": "npm --prefix apps/home/ui run test",
+    "test:security": "node tests/security/verify-boundaries.mjs",
+    "test:fleet": "cargo test -p guardpilot-fleet-server --test integration && cargo test -p guardpilot-fleet-agent",
+    "check": "npm run test:rust && npm run test:web && npm run test:security && npm run build:web:home && npm run build:web:advanced && npm run build:web:fleet",
+    "dev:home": "cd apps/home/desktop && ../ui/node_modules/.bin/tauri dev --config src-tauri/tauri.conf.json",
+    "build:home": "cd apps/home/desktop && ../ui/node_modules/.bin/tauri build --config src-tauri/tauri.conf.json",
+    "dev:advanced": "cd apps/advanced/desktop && ../ui/node_modules/.bin/tauri dev --config src-tauri/tauri.conf.json",
+    "build:advanced": "cd apps/advanced/desktop && ../ui/node_modules/.bin/tauri build --config src-tauri/tauri.conf.json",
+    "build:advanced:debug": "cd apps/advanced/desktop && ../ui/node_modules/.bin/tauri build --config src-tauri/tauri.conf.json --debug --no-bundle"
+  }
+}

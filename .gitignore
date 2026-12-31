@@ -1,0 +1,14 @@
+node_modules/
+dist/
+target/
+apps/home/ui/dist/
+apps/advanced/ui/dist/
+apps/fleet-console/web/dist/
+*.log
+.DS_Store
+Thumbs.db
+*.pem
+*.key
+!rules/trust/feed-public-key.txt
+apps/*/desktop/src-tauri/gen/
+apps/home/desktop/src-tauri/gen/

@@ -1,0 +1,25 @@
+{
+  "rulesetVersion": "2026.12.1",
+  "description": "Built-in GuardPilot detection rules. Compiled into the core; this file is hashed for self-protection and documentation.",
+  "rules": [
+    { "id": "R-INTEL-001", "title": "Running process hash matches malicious intelligence", "category": "Known malicious file", "severity": "critical", "classification": "MALICIOUS", "action": "quarantine_file" },
+    { "id": "R-INTEL-002", "title": "Running process hash matches suspicious intelligence", "category": "Threat intelligence match", "severity": "high", "classification": "SUSPICIOUS" },
+    { "id": "R-PROC-001", "title": "Process uses a command pattern used by malware or intruders", "category": "Suspicious process execution", "severity": "high", "classification": "SUSPICIOUS" },
+    { "id": "R-PROC-003", "title": "Unsigned program started from a temporary or download folder", "category": "Suspicious process execution", "severity": "medium", "classification": "SUSPICIOUS" },
+    { "id": "R-NET-001", "title": "Connection to an IP or domain listed as malicious in local intelligence", "category": "Known malicious destination", "severity": "critical", "classification": "MALICIOUS", "action": "block_destination" },
+    { "id": "R-NET-002", "title": "Connection to an IP or domain listed as suspicious in local intelligence", "category": "Threat intelligence match", "severity": "high", "classification": "SUSPICIOUS", "action": "block_destination" },
+    { "id": "R-NET-010", "title": "Outbound connection to a risky remote administration or file-sharing port", "category": "Suspicious outbound connection", "severity": "medium", "classification": "SUSPICIOUS", "action": "block_destination" },
+    { "id": "R-NET-011", "title": "Unsigned program from a temporary or download folder connected to the internet", "category": "Suspicious outbound connection", "severity": "medium", "classification": "SUSPICIOUS", "action": "block_app" },
+    { "id": "R-NET-020", "title": "One process contacted many ports on the same destination in a short time", "category": "Port scanning indicator", "severity": "high", "classification": "SUSPICIOUS", "action": "block_app" },
+    { "id": "R-PERSIST-001", "title": "New startup entry points to an unsigned file in a temporary or download folder", "category": "Potential persistence mechanism", "severity": "high", "classification": "SUSPICIOUS", "action": "disable_startup" },
+    { "id": "R-PERSIST-002", "title": "New startup entry uses a risky command pattern", "category": "Unexpected startup change", "severity": "high", "classification": "SUSPICIOUS", "action": "disable_startup" },
+    { "id": "R-FILE-001", "title": "Protected file changed after the baseline was recorded", "category": "Suspicious file modification", "severity": "medium", "classification": "SUSPICIOUS" },
+    { "id": "R-FILE-002", "title": "Startup or critical configuration changed in a protected location", "category": "Suspicious file modification", "severity": "high", "classification": "SUSPICIOUS" },
+    { "id": "R-FILE-003", "title": "New executable appeared in a protected startup location", "category": "Suspicious file modification", "severity": "medium", "classification": "SUSPICIOUS", "action": "quarantine_file" },
+    { "id": "R-POSTURE-001", "title": "Windows Firewall profile is turned off", "category": "Security configuration", "severity": "high", "classification": "SUSPICIOUS" },
+    { "id": "R-POSTURE-002", "title": "Operating system real-time protection is turned off", "category": "Security configuration", "severity": "critical", "classification": "SUSPICIOUS" },
+    { "id": "R-POSTURE-003", "title": "No recent operating system security update was found", "category": "Security configuration", "severity": "medium", "classification": "SUSPICIOUS" },
+    { "id": "R-VULN-001", "title": "Installed software matches a high or critical vulnerability in the local feed", "category": "Vulnerability exposure", "severity": "high", "classification": "SUSPICIOUS" },
+    { "id": "R-SELF-001", "title": "GuardPilot program or rule integrity check failed", "category": "Self-protection", "severity": "high", "classification": "SUSPICIOUS" }
+  ]
+}

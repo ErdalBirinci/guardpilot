@@ -1,0 +1,21 @@
+[package]
+name = "guardpilot-fleet-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+guardpilot-core.workspace = true
+guardpilot-platform.workspace = true
+guardpilot-event-engine.workspace = true
+guardpilot-policy-engine.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
+rcgen = { version = "0.13", features = ["pem"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+chrono.workspace = true

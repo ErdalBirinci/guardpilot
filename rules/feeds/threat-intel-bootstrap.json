@@ -1,0 +1,11 @@
+{
+  "format": "guardpilot-feed-v1",
+  "version": "2026.12.0-bootstrap",
+  "generatedAt": 1798588800000,
+  "source": "GuardPilot starter package (no indicators)",
+  "payload": {
+    "kind": "threat-intel",
+    "items": []
+  },
+  "signature": "50ff8d55ce807832e1ff93043a4a5d19f52492e09712d8d76969db88cf4f15eaee054c7b674ead9c07358140ba9d414529bbc811eca4eec740dc3aeea47b0b06"
+}

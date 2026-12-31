@@ -1,0 +1,25 @@
+# GuardPilot Fleet self-hosted server.
+# From the repository root:  docker compose -f fleet/deployment/docker-compose.yml up -d --build
+services:
+  fleet-server:
+    build:
+      context: ../..
+      dockerfile: fleet/deployment/Dockerfile
+    image: guardpilot-fleet-server:0.1.0
+    restart: unless-stopped
+    ports:
+      - "8443:8443" # management API + web console (HTTPS)
+      - "8444:8444" # agent API (mTLS)
+    environment:
+      FLEET_DATA_DIR: /data
+      FLEET_ADMIN_BIND: 0.0.0.0:8443
+      FLEET_AGENT_BIND: 0.0.0.0:8444
+      FLEET_CONSOLE_DIST: /opt/guardpilot/console
+      FLEET_ADMIN_EMAIL: ${FLEET_ADMIN_EMAIL:?set FLEET_ADMIN_EMAIL in .env}
+      FLEET_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:?set FLEET_ADMIN_PASSWORD in .env (minimum 8 characters)}
+      FLEET_ORG_NAME: ${FLEET_ORG_NAME:-Default Organization}
+    volumes:
+      - fleet-data:/data
+      - ./backups:/backups
+volumes:
+  fleet-data:

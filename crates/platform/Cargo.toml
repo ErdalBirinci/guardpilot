@@ -1,0 +1,20 @@
+[package]
+name = "guardpilot-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+guardpilot-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
+sysinfo = "0.33"
+notify = "8"
+uuid.workspace = true
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"

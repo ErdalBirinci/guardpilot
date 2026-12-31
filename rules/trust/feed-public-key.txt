@@ -1,0 +1,6 @@
+GuardPilot starter feed verification key (Ed25519, hex)
+e17c89ebba07fe09f1fb1233cc416c9b31e0991b86d582c01fe135b34a574214
+
+The matching private key is not stored in this repository. GuardPilot rejects
+any feed that does not verify with this key, unless the user explicitly sets a
+different trusted public key in Settings.

@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GuardPilot — One core, three watches</title>
+  <meta name="description" content="GuardPilot: free Home for your computer, Advanced for deep investigation, and self-hosted Fleet for your team. Local-first security software.">
+  <meta name="theme-color" content="#060c0d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060c0d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23f6b55a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%235fe3b6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top" aria-label="GuardPilot, back to top">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".35"/>
+      <path d="M16 4a12 12 0 0 1 11.3 16" fill="none" stroke="var(--amber)" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="16" cy="16" r="3.4" fill="var(--mint)"/>
+    </svg>
+    <span>GuardPilot</span>
+  </a>
+  <nav class="nav-links" aria-label="Page sections">
+    <a href="#products">Products</a>
+    <a href="#engine">Core</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn btn-small btn-amber" href="#pricing">Download Home free</a>
+</header>
+
+<main id="top">
+
+  <!-- ============================================================ HERO -->
+  <section class="hero">
+    <canvas id="core" aria-hidden="true"></canvas>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <div class="hero-content container">
+      <p class="kicker"><span class="pulse-dot" aria-hidden="true"></span> Local-first security software</p>
+      <h1>One core,<br>three watches.</h1>
+      <p class="hero-lead">GuardPilot protects your computer, your work and your team. <b>Home</b> is free. <b>Advanced</b> gives one computer a deep investigation workbench. <b>Fleet</b> turns your own server into one control room for every device. None of them needs a cloud account.</p>
+      <div class="hero-cta">
+        <a class="btn btn-amber" href="#pricing">Download Home free</a>
+        <a class="btn btn-ghost" href="#products">Explore the three products</a>
+      </div>
+      <p class="hero-note">Your data stays on your computer and your own server. Telemetry is off.</p>
+    </div>
+
+    <div class="hero-legend container">
+      <a class="legend legend-home" href="#home" data-ring="0">
+        <span class="legend-name"><i class="ring-dot"></i>GuardPilot Home</span>
+        <span class="legend-desc">Live protection for one computer</span>
+        <span class="legend-price">Free</span>
+      </a>
+      <a class="legend legend-advanced" href="#advanced" data-ring="1">
+        <span class="legend-name"><i class="ring-dot"></i>GuardPilot Advanced</span>
+        <span class="legend-desc">Incident investigation and rule studio</span>
+        <span class="legend-price">€9.99</span>
+      </a>
+      <a class="legend legend-fleet" href="#fleet" data-ring="2">
+        <span class="legend-name"><i class="ring-dot"></i>GuardPilot Fleet</span>
+        <span class="legend-desc">Team management on your own server</span>
+        <span class="legend-price">€19.99</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- ============================================================ CORE -->
+  <section class="core" id="engine">
+    <div class="container">
+      <p class="kicker">One core</p>
+      <h2 class="core-title">Three products on the surface.<br>One engine underneath.</h2>
+      <p class="core-lead">Detection rules, the event schema, the policy engine and the audit engine live in the same Rust libraries. A fix in one product makes the others stronger too.</p>
+      <dl class="spec-strip">
+        <div><dt>Engine</dt><dd>Rust core<br>TypeScript interface</dd></div>
+        <div><dt>Data</dt><dd>Local SQLite<br>Your own server for Fleet</dd></div>
+        <div><dt>Event schema</dt><dd>One canonical schema<br>Version 1</dd></div>
+        <div><dt>Cloud</dt><dd>Not required<br>Telemetry off</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- ============================================================ PRODUCTS -->
+  <div id="products">
+
+    <!-- HOME -->
+    <article class="product product-home" id="home">
+      <div class="container product-grid">
+        <div class="product-copy">
+          <p class="product-name">GuardPilot Home</p>
+          <h2>A quiet watchman for your computer.</h2>
+          <p class="product-lead">It runs on its own after setup. Scored findings, device health and a timeline sit on one screen. Critical alerts are never held back on any plan.</p>
+          <ul class="features">
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M21 12h-3"/></svg></span>
+              <div><b>Five live monitors, 19 signature rules</b><span>Network, process and file activity are watched continuously. Findings are ranked by risk score.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+              <div><b>Protection center</b><span>Quarantine, rollback and firewall actions are managed from one place.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 4-6"/></svg></span>
+              <div><b>Health panel and timeline</b><span>Recent events, open findings and device status are visible at a glance.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg></span>
+              <div><b>Reports and signed threat feeds</b><span>Reports are generated locally. Imported feeds must pass signature checks. An empty feed means "no coverage", not "clean".</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 9h6M9 12h4"/></svg></span>
+              <div><b>Built-in assistant</b><span>Summaries and next steps are prepared without a cloud service. It also works offline.</span></div>
+            </li>
+          </ul>
+          <div class="product-buy">
+            <span class="price">Free</span>
+            <a class="btn btn-amber" href="#pricing">Download Home</a>
+          </div>
+          <p class="product-fine">The free plan does not limit detection, monitoring or protection actions. It includes 7 days of history and 5 report types.</p>
+        </div>
+
+        <div class="product-visual" aria-hidden="true">
+          <div class="stage" data-tilt>
+            <div class="window home-window">
+              <div class="titlebar">
+                <span class="dots"><i></i><i></i><i></i></span>
+                <span class="tb-title">GuardPilot Home</span>
+                <span class="tb-chip">Protection on</span>
+              </div>
+              <div class="win-body home-body">
+                <aside class="win-rail"><i class="on"></i><i></i><i></i><i></i><i></i></aside>
+                <div class="home-main">
+                  <div class="row-head"><b>Protection Center</b><span class="pill pill-good">5 monitors active</span></div>
+                  <div class="home-cols">
+                    <div class="radar">
+                      <span class="radar-sweep"></span>
+                      <span class="radar-ring r1"></span>
+                      <span class="radar-ring r2"></span>
+                      <span class="radar-dot d1"></span>
+                      <span class="radar-dot d2"></span>
+                      <span class="radar-core"></span>
+                    </div>
+                    <div class="mon-list">
+                      <div class="mon"><span class="led"></span><div><b>Network</b><small>12 active connections</small></div><span class="num">72</span></div>
+                      <div class="mon"><span class="led"></span><div><b>Processes</b><small>48 processes watched</small></div><span class="num">91</span></div>
+                      <div class="mon"><span class="led"></span><div><b>File integrity</b><small>Protected folders</small></div><span class="num">100</span></div>
+                      <div class="mon"><span class="led"></span><div><b>Startup items</b><small>No changes</small></div><span class="num">88</span></div>
+                    </div>
+                  </div>
+                  <div class="home-foot">
+                    <div class="mini"><small>Risk score</small><b>Low · 24</b></div>
+                    <div class="mini"><small>Quarantine</small><b>1 item</b></div>
+                    <div class="mini"><small>Report</small><b>Ready</b></div>
+                  </div>
+                </div>
+              </div>
+              <span class="float-chip">No cloud needed</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ADVANCED -->
+    <article class="product product-advanced" id="advanced">
+      <div class="container product-grid">
+        <div class="product-copy">
+          <p class="product-name">GuardPilot Advanced</p>
+          <h2>Follow an incident back to its cause.</h2>
+          <p class="product-lead">A forensic workbench that runs on one computer. Search events, collect evidence and turn findings into cases without an account and without sending data out.</p>
+          <ul class="features">
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8.5 11h5M11 8.5v5"/></svg></span>
+              <div><b>Threat Hunt</b><span>Search events by process, destination, hash and text. Use filters and saved queries.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="10" r="2.4"/><circle cx="9" cy="19" r="2.4"/><path d="M8 7l8 2M15.8 11.7L10.4 17M7.2 8.2l1.2 8.4"/></svg></span>
+              <div><b>Process tree and network connections</b><span>See the live process hierarchy, command lines and socket owners at a glance.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+              <div><b>Evidence explorer and forensic timeline</b><span>Every evidence item stays linked to its event and collection time. You can search by event title too.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="15" r="3"/></svg></span>
+              <div><b>Rule Studio</b><span>Add custom rules and import Sigma and YARA subsets. Test a rule before you enable it. Rules can only classify events as SUSPICIOUS, UNKNOWN or NORMAL.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></span>
+              <div><b>Cases and local reports</b><span>Add notes, link events, track status and export the investigation report as a local HTML file.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/><rect x="8" y="8" width="8" height="8" rx="2"/></svg></span>
+              <div><b>Local AI analyst</b><span>Analysis runs on deterministic rules first. If you want, Ollama or llama.cpp can rewrite the explanation. Classifications and risk values never change.</span></div>
+            </li>
+          </ul>
+          <div class="product-buy">
+            <span class="price">€9.99</span>
+            <button class="btn btn-mint" type="button" data-buy="Advanced">Get Advanced</button>
+          </div>
+          <p class="product-fine">No setup: one executable and a local data folder. Verified on Windows x64.</p>
+        </div>
+
+        <div class="product-visual" aria-hidden="true">
+          <div class="stage" data-tilt>
+            <div class="window adv-window">
+              <div class="titlebar">
+                <span class="dots"><i></i><i></i><i></i></span>
+                <span class="tb-title">GuardPilot Advanced — Threat Hunt</span>
+                <span class="tb-chip">Local</span>
+              </div>
+              <div class="win-body adv-body">
+                <aside class="win-rail"><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></aside>
+                <div class="adv-main">
+                  <div class="adv-search"><span>Query: process contains "powershell"</span><span class="pill pill-mint">3 results</span></div>
+                  <div class="ev-row ev-head"><span>Time</span><span>Event</span><span>Class</span><span>Risk</span></div>
+                  <div class="ev-row sel"><span>04:08:12</span><span><b>Suspicious command line</b><small>suspicious_command_line · rule match</small></span><span class="pill pill-warn">SUSPICIOUS</span><span>74/80</span></div>
+                  <div class="ev-row"><span>04:07:51</span><span><b>Connection opened</b><small>network_connection · observed</small></span><span class="pill">NORMAL</span><span>12/60</span></div>
+                  <div class="ev-row"><span>04:06:09</span><span><b>Process started</b><small>process_started · observed</small></span><span class="pill">NORMAL</span><span>8/55</span></div>
+                  <div class="adv-inspector">
+                    <span class="pill pill-mint">Evidence reference · 2</span>
+                    <span class="pill">Rule: adv-rule-ps</span>
+                    <span class="pill">Confidence: 80</span>
+                  </div>
+                </div>
+              </div>
+              <span class="float-chip">Sigma + YARA subsets</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <!-- FLEET -->
+    <article class="product product-fleet" id="fleet">
+      <div class="container product-grid">
+        <div class="product-copy">
+          <p class="product-name">GuardPilot Fleet</p>
+          <h2>Every device, one control room.</h2>
+          <p class="product-lead">You host the server. Agents are installed on devices, and the console opens in a browser. Enrollment, policies, two-person approval and audit run in one place.</p>
+          <ul class="features">
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></svg></span>
+              <div><b>Your own server</b><span>Start with single-node SQLite. Server, agent and console come from the same package. Docker files and backup steps are documented.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><circle cx="12" cy="11" r="2.2"/><path d="M12 13.2V16"/></svg></span>
+              <div><b>Enrollment and mTLS</b><span>Enroll with a single-use token, verify both sides with device certificates, and revoke or rotate certificates.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S14 16 14.5 19"/><path d="M16 8h4M16 12h4M16 16h3"/></svg></span>
+              <div><b>Multiple organizations and roles</b><span>Each organization's data stays separate. Owners, admins and other roles see only the work they are allowed to do.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/><circle cx="17" cy="18" r="2.6"/><path d="M17 15.4V13"/></svg></span>
+              <div><b>Central policies and events</b><span>Policy versions are delivered to devices. Events are collected in one place and shared indicators are correlated across devices.</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/><path d="M15 6h5v5"/></svg></span>
+              <div><b>Two-person approved remote actions</b><span>One user requests quarantine or a block; a second authorized user approves it. The agent reports the result truthfully. Actions that are not supported return "unsupported".</span></div>
+            </li>
+            <li>
+              <span class="f-icon"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2.5"/></svg></span>
+              <div><b>Audit chain</b><span>Every action from sign-in to approval is recorded in a hash chain. The console verifies the chain in one click.</span></div>
+            </li>
+          </ul>
+          <div class="product-buy">
+            <span class="price">€19.99</span>
+            <button class="btn btn-azure" type="button" data-buy="Fleet">Get Fleet</button>
+          </div>
+          <p class="product-fine">The browser console has nine pages, from Overview and Endpoints to Audit and Access.</p>
+        </div>
+
+        <div class="product-visual" aria-hidden="true">
+          <div class="stage" data-tilt>
+            <div class="window fleet-window">
+              <div class="titlebar">
+                <span class="dots"><i></i><i></i><i></i></span>
+                <span class="tb-title">GuardPilot Fleet — Console</span>
+                <span class="tb-chip">Organization</span>
+              </div>
+              <div class="win-body fleet-body">
+                <div class="fleet-stats">
+                  <div><small>Devices</small><b>12</b></div>
+                  <div><small>Open incidents</small><b>3</b></div>
+                  <div><small>Policy</small><b>v3</b></div>
+                  <div class="ok"><small>Audit chain</small><b>Verified</b></div>
+                </div>
+                <div class="dev-row dev-head"><span>Device</span><span>Policy</span><span>Status</span></div>
+                <div class="dev-row"><span><b>WORKSTATION-04</b><small>Windows · mTLS</small></span><span>default v3</span><span class="pill pill-good">Compliant</span></div>
+                <div class="dev-row"><span><b>LAPTOP-ANALYST</b><small>Windows · mTLS</small></span><span>default v3</span><span class="pill pill-good">Compliant</span></div>
+                <div class="fleet-action">
+                  <div><b>Quarantine file</b><small>requested by owner · approved by admin</small></div>
+                  <span class="pill pill-azure">Executed</span>
+                </div>
+              </div>
+              <span class="float-chip">mTLS · two-person approval</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <!-- ============================================================ PRICING -->
+  <section class="pricing" id="pricing">
+    <div class="container">
+      <p class="kicker">Pricing</p>
+      <h2 class="pricing-title">Choose by scale.</h2>
+      <p class="pricing-lead">A clear path from one computer to a team. Each product works on its own. Move to the next step when your needs grow.</p>
+
+      <div class="price-grid">
+        <article class="price-card price-home">
+          <h3>GuardPilot Home</h3>
+          <p class="price-desc">Daily protection for one computer.</p>
+          <p class="price-big">Free</p>
+          <ul class="price-list">
+            <li>Five live monitors and 19 signature rules</li>
+            <li>Protection center: quarantine, rollback, firewall</li>
+            <li>7 days of history and 5 report types</li>
+            <li>Built-in assistant without a cloud</li>
+          </ul>
+          <button class="btn btn-amber btn-block" type="button" data-buy="Home">Download Home free</button>
+        </article>
+
+        <article class="price-card price-advanced">
+          <h3>GuardPilot Advanced</h3>
+          <p class="price-desc">Professional investigation on one computer.</p>
+          <p class="price-big">€9.99</p>
+          <ul class="price-list">
+            <li>Threat Hunt, process tree and network connections</li>
+            <li>Evidence explorer and forensic timeline</li>
+            <li>Rule Studio: custom rules, Sigma and YARA subsets</li>
+            <li>Cases, local HTML report and local AI analyst</li>
+          </ul>
+          <button class="btn btn-mint btn-block" type="button" data-buy="Advanced">Get Advanced</button>
+        </article>
+
+        <article class="price-card price-fleet">
+          <h3>GuardPilot Fleet</h3>
+          <p class="price-desc">Team management on your own server.</p>
+          <p class="price-big">€19.99</p>
+          <ul class="price-list">
+            <li>Server, agent and browser console</li>
+            <li>mTLS enrollment, revocation and certificate rotation</li>
+            <li>Multiple organizations, roles and central policies</li>
+            <li>Two-person approved remote actions and audit chain</li>
+          </ul>
+          <button class="btn btn-azure btn-block" type="button" data-buy="Fleet">Get Fleet</button>
+        </article>
+      </div>
+
+      <p class="pricing-note">Prices are in euros. In this preview, download and payment links are not active yet.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ FAQ -->
+  <section class="faq" id="faq">
+    <div class="container faq-grid">
+      <div class="faq-head">
+        <p class="kicker">Frequently asked</p>
+        <h2>Short and honest answers.</h2>
+        <p class="faq-lead">When a feature does not exist yet, this page does not hide it. These answers describe the real state of this release.</p>
+      </div>
+      <div class="faq-list">
+        <details open>
+          <summary>Do I need a cloud account?</summary>
+          <p>No. Home and Advanced keep data on this computer. Fleet runs on your own server. None of them sends telemetry out.</p>
+        </details>
+        <details>
+          <summary>Which operating systems are supported?</summary>
+          <p>Windows x64 is verified today. macOS and Linux exist in the code but have not been built or tested yet. This page does not list them as supported.</p>
+        </details>
+        <details>
+          <summary>Do I need to install an AI model for Advanced?</summary>
+          <p>No. Analysis runs on deterministic rules first and works offline. If you want, you can connect a local model through Ollama or llama.cpp. The model only rewrites the explanation.</p>
+        </details>
+        <details>
+          <summary>Does Home's free plan limit protection?</summary>
+          <p>No. Detection, live monitoring, critical alerts and protection actions are all included in the free plan. A paid plan extends history and adds report types.</p>
+        </details>
+        <details>
+          <summary>Which remote actions can Fleet run?</summary>
+          <p>Today: quarantine a file and block a target IP in the Windows firewall. Blocking an application and disabling startup items are not implemented yet. The agent answers "unsupported" when asked.</p>
+        </details>
+        <details>
+          <summary>Is Fleet hard to set up?</summary>
+          <p>Server, agent and console come from the same repository. Docker files and backup/restore steps are ready. The Docker deployment has not been tested on a Docker host yet in this release.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="container footer-grid">
+    <div>
+      <a class="brand" href="#top" aria-label="GuardPilot, back to top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".35"/>
+          <path d="M16 4a12 12 0 0 1 11.3 16" fill="none" stroke="var(--amber)" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="3.4" fill="var(--mint)"/>
+        </svg>
+        <span>GuardPilot</span>
+      </a>
+      <p class="footer-line">Local-first security. Three products, one core.</p>
+    </div>
+    <nav class="footer-links" aria-label="Footer links">
+      <a href="#home">Home</a>
+      <a href="#advanced">Advanced</a>
+      <a href="#fleet">Fleet</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <p class="footer-fine">© 2026 GuardPilot · Windows x64 development build · Download and payment links are not active yet.</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="main.js"></script>
+</body>
+</html>

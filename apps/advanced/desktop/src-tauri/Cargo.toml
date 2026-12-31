@@ -1,0 +1,32 @@
+[package]
+name = "guardpilot-advanced"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GuardPilot Advanced professional endpoint security analysis desktop application"
+
+[lib]
+name = "guardpilot_advanced_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "guardpilot-advanced"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+guardpilot-core.workspace = true
+guardpilot-platform.workspace = true
+guardpilot-event-engine.workspace = true
+guardpilot-intelligence-engine.workspace = true
+guardpilot-local-ai.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
