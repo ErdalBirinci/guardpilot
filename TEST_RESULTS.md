@@ -36,3 +36,18 @@ Date: 2026-12-31. Host: Windows x64 (Git Bash). Only checks actually run are lis
 - macOS/Linux builds and tests.
 - Unattended UAC elevation for agent firewall action.
 - No live malware, exploit or destructive payload was used. All scenarios are benign and synthetic.
+
+## Next-steps round (2026-12-31)
+
+| Check | Command / setup | Result |
+|---|---|---|
+| Full workspace check | `npm run check` | Exit 0: all Rust workspace tests (Fleet server 19 unit + 3 integration, Fleet agent 7, Home 7, shared crates), Home web tests 18, boundary checks 13/13, three UI builds (Home, Advanced, Fleet console) passed |
+| Fleet agent Windows service live check | Fresh Fleet server on a temp data dir; test service `GuardPilotFleetAgent` created with the documented `binPath` (`--service`) and `Environment` value; `sc.exe start` | Service reached `RUNNING`; `service.log` showed enrollment as `dev-ccc0d4b3e04e`; `/api/devices` showed the device `online: true` and `last_seen_at` advanced over time (heartbeats received); service stopped and `sc.exe delete` removed it; temp data folder removed |
+| Fleet backups | Unit tests in `fleet/server/src/backup.rs`; startup smoke by subagent | 5 backup unit tests pass; smoke server created `backups/backup-YYYYMMDD-HHMMSS/` with `fleet.db` and `tls/` files; temp folder removed |
+| Fleet cert renewal | Unit tests in `fleet/server/src/tls.rs` | 3 tests pass (expiry helper, renewal window, renewal keeps the CA); live renewal of a running listener not run |
+| Fleet lockout + TOTP MFA | Unit tests in `fleet/server/src/api.rs` / `mfa.rs` and integration test `fleet_totp_mfa_setup_login_and_disable` | Pass as part of the 19 unit + 3 integration Fleet server tests; lockout persistence proven by reopening the SQLite file in a test, not by a live server restart |
+| Home local AI | `cargo test -p guardpilot`, `npm --prefix apps/home/ui run test`, `npm --prefix apps/home/ui run build` | 7 Rust tests (4 new), 18 web tests, UI build pass. No run with a real Ollama model and no GUI view |
+| Docker Compose syntax | `FLEET_ADMIN_EMAIL=... FLEET_ADMIN_PASSWORD=... docker compose -f fleet/deployment/docker-compose.yml config` | Syntax valid with placeholder env vars; Docker daemon is not running on this host, so the stack was not started |
+| CI workflow | `.github/workflows/ci.yml` added | Not run on GitHub yet; it runs the same commands that pass locally |
+
+Not done in this round: macOS/Linux builds (only the Windows Rust target is installed), Docker run, direct browser review of the new Fleet Account/MFA screens, signed installers, Advanced GUI review, unattended UAC firewall action.
