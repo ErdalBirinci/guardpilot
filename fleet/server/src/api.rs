@@ -52,21 +52,26 @@ impl LoginGuard {
     pub fn new() -> Self {
         Self { inner: std::sync::Mutex::new(HashMap::new()), max_failures: 5, window_ms: 15 * 60 * 1000 }
     }
-    fn recent(&self, email: &str, now: i64) -> Vec<i64> {
+    fn failure_count(&self, email: &str, now: i64) -> usize {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let list = map.entry(email.to_string()).or_default();
+        let Some(list) = map.get_mut(email) else { return 0 };
         list.retain(|t| *t > now - self.window_ms);
-        list.clone()
+        let n = list.len();
+        if n == 0 { map.remove(email); }
+        n
     }
     pub fn locked(&self, email: &str, now: i64) -> bool {
-        self.recent(email, now).len() >= self.max_failures
+        self.failure_count(email, now) >= self.max_failures
     }
     pub fn record_failure(&self, email: &str, now: i64) {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // Anyone can submit unlimited distinct emails. When the map grows large, drop expired entries first.
+        if map.len() >= 10_000 {
+            map.retain(|_, list| { list.retain(|t| *t > now - self.window_ms); !list.is_empty() });
+        }
         let list = map.entry(email.to_string()).or_default();
         list.retain(|t| *t > now - self.window_ms);
         list.push(now);
-        if list.is_empty() { map.remove(email); }
     }
     pub fn reset(&self, email: &str) {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -972,6 +977,22 @@ mod tests {
         g.record_failure("a@b.c", t0 + window);
         g.reset("a@b.c");
         assert!(!g.locked("a@b.c", t0 + window));
+        // Expired entries are removed from the map, so the guard does not grow forever.
+        g.record_failure("x@y.z", t0);
+        assert!(!g.locked("x@y.z", t0 + window));
+        assert!(!g.inner.lock().unwrap().contains_key("x@y.z"));
+    }
+
+    #[test]
+    fn login_guard_drops_expired_entries_when_many_emails_arrive() {
+        let g = LoginGuard::new();
+        let t0 = 2_000_000i64;
+        for i in 0..10_001 { g.record_failure(&format!("u{i}@x.test"), t0); }
+        assert_eq!(g.inner.lock().unwrap().len(), 10_001);
+        g.record_failure("fresh@x.test", t0 + 15 * 60 * 1000);
+        let map = g.inner.lock().unwrap();
+        assert_eq!(map.len(), 1, "expired entries are dropped when the map is full");
+        assert!(map.contains_key("fresh@x.test"));
     }
 
     #[test]

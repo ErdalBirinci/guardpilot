@@ -975,6 +975,8 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('guardpilot_fleet_theme', theme); } catch { /* ignore */ } }, [theme]);
 
   const boot = useCallback(async () => {
+    // Remove a token left by older builds that stored sessions in localStorage.
+    try { localStorage.removeItem('guardpilot_fleet_token'); } catch { /* storage unavailable */ }
     // The session cookie is HttpOnly; ask the server whether it is still valid.
     try { const me = await api('/me'); setUser(me); } catch { setUser(null); } finally { setBooting(false); }
   }, []);
