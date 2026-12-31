@@ -1,4 +1,4 @@
-/* GuardPilot landing page: 3D hero, tilt, toast */
+/* GuardPilot landing page: 3D hero, tilt */
 (function () {
   'use strict';
 
