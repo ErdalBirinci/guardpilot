@@ -4,6 +4,10 @@
 
 GuardPilot is a local-first, cross-platform security ecosystem built on one shared Rust security core. Everything it knows stays on the computer where it runs unless you run Fleet, which you host yourself.
 
+- Product page (GitHub Pages): <https://erdalbirinci.github.io/guardpilot/>
+- Source repository: <https://github.com/ErdalBirinci/guardpilot>
+- License: [MIT](LICENSE)
+
 | Product | What it is | State |
 |---|---|---|
 | **GuardPilot Home** (`apps/home`) | Consumer desktop app (Tauri 2 + React). Live network, endpoint processes, file integrity, vulnerabilities, privacy, security health, timeline, assistant, approval-based protection center, reports, signed feeds, offline licensing. | v0.1.0, verified on Windows. Free plan keeps detection, live monitoring, critical alerts, protection actions and 5 report types; Premium adds longer retention and 4 extra report types. Local-AI integration **not yet wired into Home**. |
@@ -66,6 +70,7 @@ Fleet with Docker and backup/restore: `fleet/deployment/README.md`.
 ## Documentation
 
 Ecosystem:
+- [LICENSE](LICENSE) — MIT license text
 - [MASTER_ARCHITECTURE.md](MASTER_ARCHITECTURE.md) — architecture, shared engine mapping, trust boundaries
 - [PRODUCT_ROADMAP.md](PRODUCT_ROADMAP.md) — phases and status
 - [CORE_MODULE_STATUS.md](CORE_MODULE_STATUS.md) — module status with evidence
