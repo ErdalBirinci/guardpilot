@@ -21,7 +21,7 @@ This list is intentional and current. Nothing here is hidden by the products.
 - Feed rollback is manual (re-import the previous signed file).
 - Some documentation under `docs/` still uses pre-monorepo `apps/desktop` paths.
 - UAC-elevated firewall/app-block actions were not clicked through a real UAC prompt.
-- Home UI unit tests (18/18) and the Home UI build pass, but the Home GUI was not re-inspected in this pass.
+- Home UI unit tests (18/18) and the Home UI build pass. The installed Home 0.1.0 (Windows x64 release installer) was opened and viewed on Windows: Applications, Settings (including the AI card) and Security Assistant pages render with live data and 5/5 monitors active. A full click-through of every page and the Premium local-LLM switch in the GUI were not exercised.
 
 ## Advanced
 
@@ -38,18 +38,17 @@ This list is intentional and current. Nothing here is hidden by the products.
 ## Fleet
 
 - Single-node SQLite only; PostgreSQL is a design note, not implemented.
-- Dockerfile/Compose are written but untested (no Docker on the build host).
-- Server TLS is a local self-signed CA generated on first start; no automated renewal of the server certificate; no ACME/Let's Encrypt integration.
+- Dockerfile/Compose are written but untested (Docker Client is installed, but the Docker daemon is not running on the build host).
+- Server TLS is a local self-signed CA generated on first start. The server certificate renews itself at startup and on a daily check (the CA is kept); no ACME/Let's Encrypt integration.
 - Console sessions use an HttpOnly, Secure, SameSite=Strict cookie set by the server. API clients can still send a bearer token; the login response still returns the token so scripts can do this. The console sets a Content-Security-Policy and other security headers; `style-src` allows inline styles because the React UI uses them.
-- Five failed sign-ins for one email lock that email for a sliding 15-minute window. The lock is kept in memory only, so it resets when the server restarts, and it is not limited per client IP.
-- No MFA/SSO. Put Fleet behind a trusted network or reverse proxy as well.
-- No automatic backup scheduler; backup/restore is manual as documented.
+- Five failed sign-ins for one email lock that email for a sliding 15-minute window. The lock is stored in SQLite and survives a server restart, and it is not limited per client IP.
+- TOTP MFA is available (no recovery codes). No SSO. Put Fleet behind a trusted network or reverse proxy as well.
 - Console UI was visually reviewed on Windows through a temporary plain-HTTP proxy (the preview browser rejected the self-signed certificate); the direct HTTPS console URL was not viewed in a browser (checked with curl only), the console was not viewed again after the switch to an HttpOnly cookie session, the device revoke inline form was not exercised, incident detail was seen only as an empty state (clean host produces no cross-device incidents), and light theme was viewed on the Events page only.
 - Agent remote actions: only `block_destination` (IP, Windows elevated firewall rule) and `quarantine_file` (move to agent quarantine folder) are implemented. `block_app`, `disable_startup` and domain blocking return honest "unsupported" failures.
 - Agent elevation: firewall action requires administrator rights; UAC behavior was not verified unattended.
-- Windows service mode for the agent (`guardpilot-fleet-agent.exe --service`, service name `GuardPilotFleetAgent`) is implemented and documented in `fleet/deployment/README.md`. Verified live on Windows: the service started as `RUNNING`, enrolled as `dev-ccc0d4b3e04e`, sent heartbeats (`last_seen_at` advanced in `/api/devices`, device `online: true`), accepted stop, and was then removed. The test used a demand-start test service and `--service` was not tested with policy or action execution under LocalSystem.
-- Home local AI mode is wired and unit-tested, but it was not run with a real Ollama or llama.cpp model, and the new Settings card and Assistant notes were not viewed in the GUI. Local-llm mode requires the Premium `local_ai_available` entitlement.
-- Fleet TOTP MFA has no recovery codes. MFA secrets are stored in plain text in the local `fleet.db` (same trust level as the rest of that file). The new Account page and the MFA login prompt were built and tested through the API and integration tests, but were not viewed in a browser.
+- Windows service mode for the agent (`guardpilot-fleet-agent.exe --service`, service name `GuardPilotFleetAgent`) is implemented and documented in `fleet/deployment/README.md`. Verified live on Windows: the service started as `RUNNING`, enrolled as `dev-ccc0d4b3e04e`, sent heartbeats (`last_seen_at` advanced in `/api/devices`, device `online: true`), accepted stop, and was then removed. The test folder `C:\ProgramData\GuardPilotSvcTest` was removed later with an elevated call. The test used a demand-start test service and `--service` was not tested with policy or action execution under LocalSystem, and auto-start at boot was not checked.
+- Home local AI mode is wired and unit-tested. Real Ollama run of the library function that the Home assistant calls (`generate_explanation`) with `qwen3:4b-instruct-2507-q4_K_M`: the reply came from the Ollama runtime with no fallback. The installed Home GUI shows the AI card with `Runtime found` and the Assistant page. Not exercised: switching the Home assistant to `local-llm` inside the GUI (needs the Premium `local_ai_available` entitlement).
+- Fleet TOTP MFA has no recovery codes. MFA secrets are stored in plain text in the local `fleet.db` (same trust level as the rest of that file). The Account page and MFA login prompt were viewed in a browser on Windows through a temporary local HTTP proxy (the preview browser rejects the self-signed certificate): setup showed the otpauth link and secret, enabling with a real code worked, and the next sign-in asked for a code and accepted it. The direct HTTPS console URL was still not viewed in a normal browser.
 - Fleet login lockout is stored in SQLite and survives restart. Fleet login has no SSO. MFA covers password login only.
 - Fleet automatic backups run on a schedule when the server is running and keep the newest `FLEET_BACKUP_KEEP` folders; a stopped server makes no backup. Server certificate renewal replaces the files at startup or on the daily check; a running server keeps serving the old certificate until it is restarted.
 - Event payloads and reports are not retained forever or archived; no event archival policy beyond defaults in code.

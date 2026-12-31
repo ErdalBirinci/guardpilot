@@ -19,6 +19,20 @@ Date: 2026-12-31. Host: Windows x64 (Git Bash). Only checks actually run are lis
 | Home UI build | `npm --prefix apps/home/ui run build` | Passed (355.57 kB JS / 44.67 kB CSS) |
 | Full Rust workspace | `cargo test --workspace` | Exit 0. All suites pass, including 43 Home core tests, 8/7/6/5/4/3/3/1 test suites across shared crates, Advanced (7), Fleet agent (7), Fleet server unit (2) and Fleet integration (2). |
 
+## Next-steps round live checks (2026-12-31)
+
+| Check | Method | Result |
+|---|---|---|
+| CI workflow first run | GitHub Actions run 52970554337 on `windows-latest` for commit `34bc16f` | Success: all steps passed (install, UI builds, `npm run check`) |
+| Home release installer | `GuardPilot-Home_0.1.0_x64-setup.exe /S` (the file from the `v0.1.0` release); opened the installed `%LOCALAPPDATA%\GuardPilot\guardpilot.exe` and viewed it with UI Automation and screenshots | Install exit 0; window title `GuardPilot`, responding; Applications page (154 apps, 5/5 monitors active), Settings AI card (`Runtime found - Local Ollama CLI found`), Security Assistant page all render. Fleet chip in the sidebar was not clicked |
+| Home local AI with real Ollama | Temporary example calling `guardpilot_local_ai::generate_explanation` (same function `assistant_ask` uses) with `qwen3:4b-instruct-2507-q4_K_M`, mode `local-llm` | `provider=ollama`, `used_fallback=false`, plain-language answer with no invented facts. Example file removed after the check |
+| Fleet lockout across a real restart | Built `guardpilot-fleet-server.exe` on a fresh temp data folder: 5 wrong logins → 401×4 then 429; server killed; server started again on the same data folder → wrong password 429, correct password 429 | Lockout persisted through the restart |
+| Fleet startup backup | Same server run with default 24 h interval | `fleet: backup created at .../data/backups/backup-20261231-131155` at startup. The later scheduled tick was not waited for |
+| Fleet MFA in a browser | Real server + console `dist` through a temporary plain-HTTP proxy; owner account; TOTP code computed locally from the shown base32 secret | Account page shows status DISABLED, Start setup shows otpauth link and secret; Enable two-factor with a real code → status ENABLED; Sign out → sign in → `Verification code` field appears → fresh code accepted → Overview loads. Proxy, temp data folder and script removed after the check |
+| Service test folder cleanup | Elevated PowerShell `Remove-Item -Recurse -Force 'C:\ProgramData\GuardPilotSvcTest'` | Folder removed (path no longer exists) |
+
+Blocked on this host: code-signed installers (no certificate), Docker Compose run (Docker Client present, daemon not running), macOS/Linux build (no host or target), payment checkout (no payment provider account; product decision).
+
 ## Passed earlier in this task (not repeated after last edits unless noted)
 
 - Shared crate tests: `event-engine` 4, `licensing-engine` 4, `correlation-engine` 3, `policy-engine` 3, `audit-engine` 3, `local-ai` 5, `intelligence-engine` 5 — all passed.
