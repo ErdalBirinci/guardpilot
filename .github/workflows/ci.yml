@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check-windows:
+    # Windows is the only host where the full check has been verified so far.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install console dependencies
+        run: |
+          npm ci --prefix apps/home/ui
+          npm ci --prefix apps/advanced/ui
+          npm ci --prefix apps/fleet-console/ui
+
+      - name: Build web frontends
+        run: |
+          npm run build:web:home
+          npm run build:web:advanced
+          npm run build:web:fleet
+
+      - name: Run workspace checks
+        run: npm run check
