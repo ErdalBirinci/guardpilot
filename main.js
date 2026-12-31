@@ -243,21 +243,4 @@
     });
   }
 
-  /* ---------------- Pricing buttons: honest placeholder notice ---------------- */
-  var toast = document.getElementById('toast');
-  var toastTimer = null;
-  var messages = {
-    Home: 'The Home download link is not live yet. This page is a preview.',
-    Advanced: 'The Advanced checkout link is not live yet. This page is a preview.',
-    Fleet: 'The Fleet checkout link is not live yet. This page is a preview.'
-  };
-  Array.prototype.forEach.call(document.querySelectorAll('[data-buy]'), function (btn) {
-    btn.addEventListener('click', function () {
-      if (!toast) return;
-      toast.textContent = messages[btn.getAttribute('data-buy')] || messages.Advanced;
-      toast.classList.add('show');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3600);
-    });
-  });
 })();
