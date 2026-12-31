@@ -2,12 +2,16 @@
 //! mTLS enrollment/sync, policy application and approved remote action execution.
 pub mod monitor;
 pub mod outbox;
+#[cfg(windows)]
+pub mod service;
 
 use guardpilot_policy_engine::{policy_hash, PolicyDocument};
 use rcgen::{CertificateParams, DnType, KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -241,6 +245,13 @@ fn append_line(path: &Path, line: &str) -> Result<(), String> {
 
 /// Run agent cycles. `once` runs a single protect-and-sync cycle (used for smoke tests and cron mode).
 pub async fn run_agent(data_dir: PathBuf, once: bool) -> Result<(), String> {
+    run_agent_until(data_dir, once, None).await
+}
+
+/// Same as `run_agent`, but stops cleanly when the optional flag becomes true (used by service mode).
+pub async fn run_agent_until(data_dir: PathBuf, once: bool, stop: Option<Arc<AtomicBool>>) -> Result<(), String> {
+    let stopping = || stop.as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
+    if stopping() { return Ok(()); }
     let client = AgentClient::load(&data_dir)?;
     let outbox = outbox::Outbox::open(&data_dir.join("outbox.db"))?;
     let mut client = client;
@@ -252,6 +263,7 @@ pub async fn run_agent(data_dir: PathBuf, once: bool) -> Result<(), String> {
     println!("agent: device {} -> {}", client.identity.device_id, client.identity.agent_url);
 
     loop {
+        if stopping() { break; }
         let cycle_start = now_ms();
         // 1. Local protection first: never depends on the server being reachable.
         let out = monitor.cycle(cycle_start);
@@ -332,8 +344,13 @@ pub async fn run_agent(data_dir: PathBuf, once: bool) -> Result<(), String> {
 
         if once { break; }
         let elapsed = now_ms() - cycle_start;
-        let wait = (monitor.settings.interval_ms as i64 - elapsed).max(200) as u64;
-        tokio::time::sleep(Duration::from_millis(wait)).await;
+        let mut remaining = (monitor.settings.interval_ms as i64 - elapsed).max(200) as u64;
+        while remaining > 0 {
+            if stopping() { return Ok(()); }
+            let slice = remaining.min(250);
+            tokio::time::sleep(Duration::from_millis(slice)).await;
+            remaining -= slice;
+        }
     }
     Ok(())
 }

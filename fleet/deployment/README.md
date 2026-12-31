@@ -57,6 +57,31 @@ target/release/guardpilot-fleet-server
 
 Build the console first: `npm --prefix apps/fleet-console/ui ci && npm --prefix apps/fleet-console/ui run build`.
 
+## Windows service (agent)
+
+The agent can run as a Windows service, so it keeps protecting the computer after sign-out and without an open window. Run these commands in an elevated Command Prompt on the endpoint. Build the agent first (`cargo build --release -p guardpilot-fleet-agent`) and copy `guardpilot-fleet-agent.exe`, for example to `C:\Program Files\GuardPilot\`.
+
+1. Install the service (automatic start) and point it at your server. The agent reads its configuration from the service environment value:
+
+```bat
+sc.exe create GuardPilotFleetAgent binPath= "\"C:\Program Files\GuardPilot\guardpilot-fleet-agent.exe\" --service" start= auto DisplayName= "GuardPilot Fleet Agent"
+reg.exe add "HKLM\SYSTEM\CurrentControlSet\Services\GuardPilotFleetAgent" /v Environment /t REG_MULTI_SZ /d "FLEET_AGENT_DATA_DIR=C:\ProgramData\GuardPilot\FleetAgent\0FLEET_CA_CERT=C:\ProgramData\GuardPilotFleet\tls\ca-cert.pem\0FLEET_ADMIN_URL=https://fleet.example.com:8443\0FLEET_AGENT_URL=https://fleet.example.com:8444\0FLEET_ENROLL_TOKEN=<one-time-enrollment-token>" /f
+sc.exe start GuardPilotFleetAgent
+```
+
+2. Check it: `sc.exe query GuardPilotFleetAgent` shows `RUNNING`. The agent enrolls on first start, stores its identity and CA copy in `FLEET_AGENT_DATA_DIR`, and then sends a heartbeat about every 3 seconds. The console shows the device as online and compliant. Progress is written to `service.log` in the data directory. After enrollment, remove `FLEET_ENROLL_TOKEN` from the `Environment` value and run `sc.exe stop GuardPilotFleetAgent` then `sc.exe start GuardPilotFleetAgent` so the token is no longer stored.
+
+3. Uninstall:
+
+```bat
+sc.exe stop GuardPilotFleetAgent
+sc.exe delete GuardPilotFleetAgent
+```
+
+`sc.exe delete` removes the service and its `Environment` value. Delete the data directory (`C:\ProgramData\GuardPilot\FleetAgent` by default) if you also want to remove the device identity. Revoke the device in the console if the endpoint is no longer managed.
+
+Notes: the service runs as LocalSystem by default, so Windows firewall actions work without a UAC prompt. The enrollment token and CA path must be readable by that account. The service rereads its environment on each start.
+
 ## Limits
 
 - Single-node SQLite only; no PostgreSQL adapter is implemented.
